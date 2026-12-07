@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1020" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>" />
+  <title>İyi Pizza, Güzel Pizza — El • Mimik • Ses</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="bg-decor" aria-hidden="true">
+    <span class="blob blob--1"></span>
+    <span class="blob blob--2"></span>
+    <span class="blob blob--3"></span>
+    <div class="grain"></div>
+  </div>
+
+  <!-- ===================== BAŞLANGIÇ ===================== -->
+  <section id="screen-start" class="screen screen--active">
+    <div class="hero">
+      <div class="hero-art" aria-hidden="true">
+        <div class="hero-pizza">
+          <div class="hero-pizza__cheese"></div>
+          <span class="hero-pizza__topping t1"></span>
+          <span class="hero-pizza__topping t2"></span>
+          <span class="hero-pizza__topping t3"></span>
+          <span class="hero-pizza__topping t4"></span>
+          <span class="hero-pizza__topping t5"></span>
+        </div>
+        <div class="hero-shadow"></div>
+      </div>
+
+      <div class="hero-copy">
+        <p class="eyebrow">🍕 El • Mimik • Sesli AI</p>
+        <h1>İyi Pizza<br /><span>Güzel Pizza</span></h1>
+        <p class="tagline">
+          Kameranı aç, müşterini dinle, hamuru yoğur; sosu sür, malzemeleri diz,
+          tam kıvamında pişir ve dilimle. Gülümsemen bahşiş, kaş çatman sabır demek.
+        </p>
+
+        <div class="start-actions">
+          <button id="btn-start" class="btn btn--primary btn--xl">Oynamaya Başla</button>
+          <button id="btn-howto" class="btn btn--ghost">Nasıl Oynanır?</button>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-card">
+            <span class="feature-ico">🖥️📱</span>
+            <strong>PC & Mobil</strong>
+            <small>Dokunmatik ve fare uyumlu</small>
+          </div>
+          <div class="feature-card">
+            <span class="feature-ico">🎥</span>
+            <strong>El & Mimik</strong>
+            <small>MediaPipe ile canlı algılama</small>
+          </div>
+          <div class="feature-card">
+            <span class="feature-ico">🗣️</span>
+            <strong>Sesli AI Müşteri</strong>
+            <small>Dinler, konuşur, tepki verir</small>
+          </div>
+        </div>
+
+        <div class="perm-row">
+          <button id="btn-start-camera" class="chip">🎥 Kamerayı Dene</button>
+          <button id="btn-start-mic" class="chip">🎙️ Mikrofonu Dene</button>
+          <button id="btn-start-settings" class="chip">⚙️ Ses & AI Ayarları</button>
+        </div>
+        <p class="hint-line">
+          İpucu: Kamera ve mikrofon için sayfayı <code>localhost</code> veya HTTPS üzerinden aç.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== OYUN ===================== -->
+  <section id="screen-game" class="screen">
+    <header class="hud">
+      <div class="hud-brand">
+        <span class="hud-logo">🍕</span>
+        <div class="hud-brand__text">
+          <strong>İyi Pizza</strong>
+          <small id="hud-shift">Vardiya 1</small>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat">
+          <span class="stat-label">Gün</span>
+          <strong id="hud-day">1</strong>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Para</span>
+          <strong id="hud-money">₺0</strong>
+        </div>
+        <div class="stat">
+          <span class="stat-label">İtibar</span>
+          <strong id="hud-rep">50</strong>
+        </div>
+        <div class="stat stat--smile" title="Kamerada gülümsersen dolar, bahşişi büyütür">
+          <span class="stat-label">Gülümseme</span>
+          <div class="meter meter--smile"><div id="hud-smile-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-hud-camera" class="icon-btn" title="Kamera aç/kapat">🎥</button>
+        <button id="btn-hud-mic" class="icon-btn" title="Sesli komut">🎙️</button>
+        <button id="btn-hud-settings" class="icon-btn" title="Ayarlar">⚙️</button>
+      </div>
+    </header>
+
+    <main class="game-grid">
+      <!-- Müşteri -->
+      <aside class="panel panel--customer">
+        <div class="panel-title"><span>Müşteri</span><span id="queue-count" class="pill">1/5</span></div>
+        <div class="customer-head">
+          <div class="customer-avatar" id="customer-avatar">🧑</div>
+          <div class="customer-meta">
+            <div class="customer-name" id="customer-name">Müşteri</div>
+            <div class="customer-mood" id="customer-mood">😊 Mutlu</div>
+          </div>
+        </div>
+
+        <div class="speech" id="speech-bubble">
+          <span class="speech-quote">“</span>
+          <span id="speech-text">Siparişini bekliyorum...</span>
+        </div>
+
+        <div class="patience">
+          <div class="patience-label">
+            <span>Sabır</span>
+            <span id="patience-text">%100</span>
+          </div>
+          <div class="meter meter--patience"><div id="patience-fill"></div></div>
+        </div>
+
+        <div class="order-card">
+          <h3>Sipariş Fişi</h3>
+          <ul id="order-list" class="order-list"></ul>
+          <div class="order-meta">
+            <span id="order-bake" class="tag">Pişme: Normal</span>
+            <span id="order-slices" class="tag">8 dilim</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Sahne -->
+      <section class="panel panel--stage">
+        <div class="stage-top">
+          <div id="stage-badge" class="stage-badge">HAMUR AÇMA</div>
+          <div class="stage-tools">
+            <button id="btn-undo" class="btn btn--ghost btn--sm">↶ Geri</button>
+            <button id="btn-reset" class="btn btn--ghost btn--sm">🗑 Sıfırla</button>
+          </div>
+        </div>
+
+        <div class="pizza-wrap" id="pizza-wrap">
+          <canvas id="pizza-canvas" width="640" height="640" aria-label="Pizza tezgahı"></canvas>
+          <div id="bake-overlay" class="bake-overlay hidden">
+            <div class="bake-meter">
+              <div id="bake-zone" class="bake-zone"></div>
+              <div id="bake-needle" class="bake-needle"></div>
+            </div>
+            <div id="bake-label" class="bake-label">Fırında...</div>
+          </div>
+          <div id="cut-hint" class="cut-hint hidden">Dilimlemek için pizza üzerinde kaydır ✂️</div>
+          <div id="oven-glow" class="oven-glow hidden"></div>
+          <div id="stage-flash" class="stage-flash"></div>
+        </div>
+
+        <div class="action-row">
+          <button id="action-primary" class="btn btn--primary btn--lg">Fırına Ver</button>
+          <button id="action-auto-cut" class="btn btn--ghost hidden">Otomatik Dilimle</button>
+        </div>
+
+        <div class="tray" id="topping-tray"></div>
+      </section>
+
+      <!-- Kamera / Ses -->
+      <aside class="panel panel--vision">
+        <div class="vision-head">
+          <h3>Kamera & Ses</h3>
+          <button id="btn-cam-toggle" class="btn btn--sm">Kamerayı Aç</button>
+        </div>
+
+        <div class="cam-frame" id="cam-frame">
+          <video id="cam-video" autoplay playsinline muted></video>
+          <canvas id="cam-overlay" width="320" height="240"></canvas>
+          <div id="cam-off" class="cam-off">Kamera kapalı</div>
+          <div id="cam-badge" class="cam-badge hidden">● CANLI</div>
+        </div>
+
+        <div class="sensor">
+          <div class="sensor-row">
+            <span>Gülümseme</span>
+            <div class="meter meter--smile"><div id="smile-fill"></div></div>
+          </div>
+          <div class="sensor-row">
+            <span>El</span>
+            <strong id="hand-status">—</strong>
+          </div>
+          <div class="sensor-row">
+            <span>Jest</span>
+            <strong id="gesture-status">—</strong>
+          </div>
+        </div>
+
+        <div class="voice-block">
+          <div class="voice-buttons">
+            <button id="btn-mic-toggle" class="btn btn--sm">🎙️ Sesli Komut</button>
+            <button id="btn-tts-toggle" class="btn btn--ghost btn--sm">🔊 Müşteri Sesi</button>
+          </div>
+          <div id="stt-status" class="status-line">Mikrofon kapalı</div>
+          <div id="voice-log" class="voice-log" aria-live="polite"></div>
+        </div>
+
+        <button id="btn-ai-settings" class="btn btn--ghost btn--sm btn--block">🤖 AI Müşteri Ayarları</button>
+      </aside>
+    </main>
+  </section>
+
+  <div id="toast-layer" class="toast-layer" aria-live="polite"></div>
+  <div id="modal-root"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

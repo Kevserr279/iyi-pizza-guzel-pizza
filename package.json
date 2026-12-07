@@ -1,0 +1,12 @@
+{
+  "name": "iyi-pizza-guzel-pizza",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kamera, mimik ve sesli AI musteri destekli Iyi Pizza Guzel Pizza web oyunu",
+  "scripts": {
+    "start": "python serve.py",
+    "start:https": "python serve.py --https",
+    "check": "node --check js/config.js && node --check js/utils.js && node --check js/audio.js && node --check js/voice.js && node --check js/vision.js && node --check js/pizza.js && node --check js/game.js && node --check js/main.js"
+  }
+}
