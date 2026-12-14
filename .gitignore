@@ -1,0 +1,21 @@
+# Gizli anahtarlar ve yerel yapılandırma
+.env
+.env.*
+!.env.example
+
+# Bağımlılıklar
+node_modules/
+
+# GitHub Pages derleme çıktısı
+_site/
+
+# Sertifikalar (mobil HTTPS testi için)
+cert.pem
+key.pem
+
+# Günlükler ve geçici dosyalar
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+__pycache__/

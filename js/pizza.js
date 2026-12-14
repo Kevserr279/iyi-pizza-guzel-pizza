@@ -701,6 +701,26 @@ export class Pizza {
         }
         break;
       }
+      case "sucuk": {
+        const g = ctx.createRadialGradient(-4, -5, 1, 0, 0, 16);
+        g.addColorStop(0, "#8f2b22");
+        g.addColorStop(0.65, "#6d1c17");
+        g.addColorStop(1, "#4a100d");
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 15, 13, 0.2, 0, Math.PI * 2);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(40,8,6,0.85)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = "rgba(240,222,196,0.8)";
+        for (const [dx, dy, r] of [[-4, -3, 1.5], [3, 2, 1.3], [6, -4, 1.1], [-6, 4, 1.2], [0, 5, 1.4], [-2, 1, 0.9]]) {
+          ctx.beginPath();
+          ctx.arc(dx, dy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
       case "tomato": {
         ctx.beginPath();
         ctx.arc(0, 0, 13, 0, Math.PI * 2);

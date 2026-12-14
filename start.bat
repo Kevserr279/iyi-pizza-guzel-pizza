@@ -1,9 +1,20 @@
 @echo off
+chcp 65001 >nul
 cd /d "%~dp0"
-where python >nul 2>nul
-if %errorlevel%==0 (
-  python serve.py --https
-) else (
-  echo Python bulunamadi. Lutfen Python kurun veya "npx serve ." kullanin.
+where node >nul 2>nul
+if errorlevel 1 (
+  echo Node.js bulunamadi. https://nodejs.org adresinden kurun.
   pause
+  exit /b 1
 )
+if not exist "node_modules\express" (
+  echo Bagimliliklar yukleniyor...
+  call npm install
+  if errorlevel 1 (
+    echo npm install basarisiz oldu.
+    pause
+    exit /b 1
+  )
+)
+node server.mjs %*
+pause

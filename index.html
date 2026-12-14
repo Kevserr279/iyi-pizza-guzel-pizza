@@ -68,10 +68,10 @@
         <div class="perm-row">
           <button id="btn-start-camera" class="chip">🎥 Kamerayı Dene</button>
           <button id="btn-start-mic" class="chip">🎙️ Mikrofonu Dene</button>
-          <button id="btn-start-settings" class="chip">⚙️ Ses & AI Ayarları</button>
+          <button id="btn-start-settings" class="chip">⚙️ Ses Ayarları</button>
         </div>
         <p class="hint-line">
-          İpucu: Kamera ve mikrofon için sayfayı <code>localhost</code> veya HTTPS üzerinden aç.
+          İpucu: Kamera ve mikrofon tarayıcında çalışır; HTTPS (GitHub Pages) üzerinden aç. Sesli sohbet için Chrome/Edge önerilir.
         </p>
       </div>
     </div>
@@ -86,6 +86,7 @@
           <strong>İyi Pizza</strong>
           <small id="hud-shift">Vardiya 1</small>
         </div>
+        <span id="hud-ai" class="hud-ai" title="AI durumu">AI · Yerel</span>
       </div>
 
       <div class="hud-stats">
@@ -128,7 +129,7 @@
 
         <div class="speech" id="speech-bubble">
           <span class="speech-quote">“</span>
-          <span id="speech-text">Siparişini bekliyorum...</span>
+            <span id="speech-text">…</span>
         </div>
 
         <div class="patience">
@@ -208,6 +209,10 @@
             <span>Jest</span>
             <strong id="gesture-status">—</strong>
           </div>
+          <div class="sensor-row">
+            <span>İfade</span>
+            <strong id="face-status">—</strong>
+          </div>
         </div>
 
         <div class="voice-block">
@@ -219,7 +224,7 @@
           <div id="voice-log" class="voice-log" aria-live="polite"></div>
         </div>
 
-        <button id="btn-ai-settings" class="btn btn--ghost btn--sm btn--block">🤖 AI Müşteri Ayarları</button>
+        <button id="btn-ai-settings" class="btn btn--ghost btn--sm btn--block">⚙️ Ses Ayarları</button>
       </aside>
     </main>
   </section>

@@ -27,12 +27,15 @@ import {
 import { Pizza } from "./pizza.js";
 import { VoiceSystem } from "./voice.js";
 import { VisionManager } from "./vision.js";
+import { AIBrain } from "./ai.js";
 
 const DEFAULT_SETTINGS = {
   tts: true,
   sfx: true,
   voiceURI: "",
-  ai: { provider: "off", enabled: false, endpoint: "", model: "", apiKey: "" },
+  geminiKey: "",
+  aiModel: "gemini-3.5-flash-lite",
+  aiProxy: "",
 };
 
 const STAGE_LABELS = {
@@ -62,9 +65,12 @@ export class Game {
 
     const savedSettings = loadJSON(GAME.settingsKey, {}) || {};
     this.settings = {
-      ...DEFAULT_SETTINGS,
-      ...savedSettings,
-      ai: { ...DEFAULT_SETTINGS.ai, ...(savedSettings.ai || {}) },
+      tts: savedSettings.tts !== false,
+      sfx: savedSettings.sfx !== false,
+      voiceURI: savedSettings.voiceURI || DEFAULT_SETTINGS.voiceURI,
+      geminiKey: savedSettings.geminiKey || "",
+      aiModel: savedSettings.aiModel || DEFAULT_SETTINGS.aiModel,
+      aiProxy: savedSettings.aiProxy || "",
     };
 
     const save = loadJSON(GAME.saveKey, null);
@@ -94,16 +100,24 @@ export class Game {
     this._ambientTimer = 20;
     this._lastTs = 0;
     this._isGameOver = false;
+    this._aiInFlight = 0;
+    this._aiSpeakSeq = 0;
+    this._lastSaid = "";
+    this._lastSaidAt = 0;
+    this._lastCmd = null;
+    this._playerReplyCooldown = 0;
 
     this._cacheDom();
     this._initPizza();
     this._buildTray();
+    this.ai = new AIBrain({ settings: this.settings });
     this._initVoice();
     this._initVision();
     this._bindUI();
 
     this.sfx.setMuted(this.settings.sfx === false);
     this._updateHUD();
+    this._updateAIBadge();
     this._updateCamUI();
     this._updateMicUI();
     this._startLoop();
@@ -152,6 +166,7 @@ export class Game {
       camBadge: $("cam-badge"),
       handStatus: $("hand-status"),
       gestureStatus: $("gesture-status"),
+      faceStatus: $("face-status"),
       smileFill: $("smile-fill"),
       sttStatus: $("stt-status"),
       voiceLog: $("voice-log"),
@@ -160,6 +175,7 @@ export class Game {
       btnMic: $("btn-mic-toggle"),
       btnMicHud: $("btn-hud-mic"),
       btnTts: $("btn-tts-toggle"),
+      aiBadge: $("hud-ai"),
     };
   }
 
@@ -183,6 +199,7 @@ export class Game {
   _initVoice() {
     this.voice = new VoiceSystem({
       settings: this.settings,
+      ai: this.ai,
       onLog: (who, text) => this._voiceLog(who, text),
       onStatus: (state, detail) => {
         if (state === "stt-on") {
@@ -226,7 +243,7 @@ export class Game {
     $("btn-start-mic").addEventListener("click", () => this.toggleMic());
     $("btn-start-settings").addEventListener("click", () => this._openSettings());
     $("btn-hud-settings").addEventListener("click", () => this._openSettings());
-    $("btn-ai-settings").addEventListener("click", () => this._openSettings());
+    $("btn-ai-settings")?.addEventListener("click", () => this._openSettings());
 
     this.dom.btnCam.addEventListener("click", () => this.toggleCamera());
     this.dom.btnCamHud.addEventListener("click", () => this.toggleCamera());
@@ -292,6 +309,8 @@ export class Game {
     this._warned = false;
     this._smileThanked = false;
     this._ambientTimer = rand(13, 20);
+    this._lastSaid = "";
+    this._lastCmd = null;
 
     this.pizza.reset();
     this._orderSig = null;
@@ -350,6 +369,8 @@ export class Game {
       patienceSeconds,
       mood: "happy",
       orderText: "",
+      orderPending: false,
+      aiHistory: [],
       voice: {
         pitch: clamp(pit.pitch + rand(-0.05, 0.05), 0.5, 1.6),
         rate: clamp(pit.rate + rand(-0.04, 0.04), 0.7, 1.3),
@@ -357,13 +378,203 @@ export class Game {
     };
   }
 
-  _speakOrder() {
-    if (!this.customer) return;
-    const line = this.voice.makeOrderLine(this.customer);
-    this.customer.orderText = line;
+  async _speakOrder({ repeat = false } = {}) {
+    const c = this.customer;
+    if (!c) return;
+    const seq = ++this._aiSpeakSeq;
+    if (repeat && c.orderText) {
+      this._setSpeech(c.orderText);
+      this._voiceLog("ai", c.orderText);
+      this.voice.sayCustomer(c, c.orderText, true);
+      return;
+    }
+    if (c.orderPending) return;
+    c.orderPending = true;
+    const token = this.customerToken;
+    if (!c.orderText) this._setSpeech("…");
+    try {
+      const line = await this._aiLine("order");
+      if (!line || this.customerToken !== token || this.phase !== "play" || seq !== this._aiSpeakSeq) {
+        if (this.customerToken === token && this.phase === "play" && seq === this._aiSpeakSeq && !c.orderText) {
+          this._setSpeech("Sipariş fişini okuyabilirsin.");
+        }
+        return;
+      }
+      c.orderText = line;
+      this._setSpeech(line);
+      this._voiceLog("ai", line);
+      this.voice.sayCustomer(c, line, true);
+    } finally {
+      c.orderPending = false;
+    }
+  }
+
+  _recentSaid() {
+    return performance.now() - this._lastSaidAt < 15000 ? this._lastSaid : "";
+  }
+
+  _aiPayload(kind, extra = {}) {
+    const c = this.customer;
+    if (!c) return null;
+    const o = c.order;
+    return {
+      kind,
+      ...extra,
+      customer: {
+        name: c.name,
+        personality: c.personalityLabel,
+        personalityId: c.personalityId,
+        mood: c.mood,
+        patience: c.patience,
+        order: o,
+      },
+      counter: {
+        stage: this.pizza.stage,
+        doughReady: this.pizza.doughReady,
+        sauce: this.pizza.model.sauce.length,
+        cheese: this.pizza.model.cheese.length,
+        toppings: TOPPINGS.filter((t) => t.kind === "topping")
+          .map((t) => ({ id: t.id, count: this.pizza.countTopping(t.id) }))
+          .filter((t) => t.count > 0),
+        bake: this.pizza.model.bake,
+        target: BAKE[o.bake]?.target ?? 0.82,
+        tolerance: 0.17 + (this.upgrades.oven || 0) * 0.075,
+        cuts: this.pizza.model.cuts.length,
+        requiredCuts: c.requiredCuts,
+        burnt: Boolean(this.pizza.model.burnt),
+      },
+      player: {
+        said: this._recentSaid(),
+        command: this._lastCmd,
+        face: { ...this.face },
+        gesture: this.hand?.present ? this.hand.gesture : "none",
+        smileMeter: this.smileMeter,
+      },
+      game: {
+        day: this.day,
+        money: this.money,
+        reputation: this.reputation,
+        served: this.servedCount,
+        customersPerDay: this.customersPerDay,
+      },
+      history: (c.aiHistory || []).slice(-5),
+    };
+  }
+
+  async _aiLine(kind, extra = {}) {
+    const c = this.customer;
+    if (!c) return null;
+    const token = this.customerToken;
+    const payload = this._aiPayload(kind, extra);
+    if (!payload) return null;
+    this._aiInFlight++;
+    try {
+      const res = await this.voice.chat(payload);
+      if (this.customerToken !== token) return null;
+      const line = typeof res === "string" ? res : res?.say;
+      const patch = res && typeof res === "object" ? res.order : null;
+      if (patch && kind === "player") {
+        this._applyOrderPatch(patch);
+      }
+      if (!line) return null;
+      c.aiHistory.push(line);
+      if (c.aiHistory.length > 8) c.aiHistory.shift();
+      return line;
+    } finally {
+      this._aiInFlight = Math.max(0, this._aiInFlight - 1);
+    }
+  }
+
+  _applyOrderPatch(patch) {
+    const c = this.customer;
+    if (!c || !patch || typeof patch !== "object") return false;
+    const o = c.order;
+    let changed = false;
+
+    if (typeof patch.sauce === "boolean" && patch.sauce !== o.sauce) {
+      o.sauce = patch.sauce;
+      changed = true;
+    }
+    if (typeof patch.cheese === "boolean" && patch.cheese !== o.cheese) {
+      o.cheese = patch.cheese;
+      changed = true;
+    }
+    if (Array.isArray(patch.toppings)) {
+      const valid = [...new Set(patch.toppings.filter((id) => TOPPING_MAP[id]?.kind === "topping"))].slice(0, 5);
+      if (valid.join("|") !== o.toppings.join("|")) {
+        o.toppings = valid;
+        changed = true;
+      }
+    }
+    if (patch.bake && BAKE[patch.bake] && patch.bake !== o.bake) {
+      o.bake = patch.bake;
+      changed = true;
+    }
+    if (Number.isFinite(Number(patch.slices))) {
+      let s = Math.round(Number(patch.slices));
+      if (s % 2) s += 1;
+      s = clamp(s, 4, 16);
+      if (s !== o.slices) {
+        o.slices = s;
+        c.requiredCuts = s / 2;
+        changed = true;
+      }
+    }
+
+    if (!changed) return false;
+    this._orderSig = null;
+    this._updateCustomerUI();
+    this._renderOrderList(true);
+    this.sfx?.click?.();
+    this._toast("📝 Müşteri siparişini güncelledi!", "info");
+    return true;
+  }
+
+  async _aiSay(kind, { extra = {}, thinking = false, forceSpeak = false } = {}) {
+    const c = this.customer;
+    if (!c) return null;
+    const token = this.customerToken;
+    const seq = ++this._aiSpeakSeq;
+    if (thinking) this._setSpeech("…");
+    const line = await this._aiLine(kind, extra);
+    if (!line || this.customerToken !== token || this.phase !== "play" || seq !== this._aiSpeakSeq) {
+      return null;
+    }
     this._setSpeech(line);
-    this.voice.sayCustomer(this.customer, line, true);
     this._voiceLog("ai", line);
+    if (forceSpeak || !this.voice.speaking) this.voice.sayCustomer(c, line, forceSpeak);
+    return line;
+  }
+
+  _requestResultLine(detail, kind) {
+    const c = this.customer;
+    if (!c) return;
+    const token = this.customerToken;
+    const result = {
+      stars: detail.stars,
+      payout: detail.payout,
+      missing: detail.missing,
+      extra: detail.extra,
+      burnt: detail.burnt,
+      bakeOk: detail.bakeOk,
+      cuts: detail.cuts,
+      cutsReq: detail.cutsReq,
+      slices: c.order.slices,
+      timedOut: detail.timedOut,
+    };
+    this._aiLine(kind, { result }).then((line) => {
+      if (this.customerToken !== token) return;
+      if (!line) {
+        const el = $("result-line");
+        if (el) el.textContent = "“…”";
+        return;
+      }
+      detail.line = line;
+      const el = $("result-line");
+      if (el) el.textContent = `“${line}”`;
+      this.voice.sayCustomer(c, line, true);
+      this._voiceLog("ai", line);
+    });
   }
 
   _updateCustomerUI() {
@@ -483,12 +694,9 @@ export class Game {
       this.dom.patienceText.textContent = `%${Math.round(c.patience)}`;
       this.dom.patienceFill.classList.toggle("is-low", c.patience < 30);
 
-      if (c.patience < 34 && !this._warned) {
+      if (c.patience < 34 && !this._warned && !this.voice.speaking && this._aiInFlight === 0) {
         this._warned = true;
-        const line = this.voice.makeWarning(c, "patience");
-        this._setSpeech(line);
-        this._voiceLog("ai", line);
-        if (!this.voice.speaking) this.voice.sayCustomer(c, line);
+        this._aiSay("patience");
       }
 
       // Kamera mimiklerine müşteri tepkisi
@@ -498,11 +706,8 @@ export class Game {
       this._ambientTimer -= dt;
       if (this._ambientTimer <= 0) {
         this._ambientTimer = rand(14, 24);
-        if (this.voice.ttsEnabled && !this.voice.speaking) {
-          const line = this.voice.makeAmbient(c, c.mood);
-          this._setSpeech(line);
-          this._voiceLog("ai", line);
-          this.voice.sayCustomer(c, line);
+        if (!this.voice.speaking && this._aiInFlight === 0) {
+          this._aiSay("ambient");
         }
       }
 
@@ -535,19 +740,17 @@ export class Game {
     if (!this.vision.running || !this.face.present) return;
     const now = performance.now();
 
-    if (this.face.smile > 0.62 && !this._smileThanked && now > this._frownCooldown) {
+    const ready = !this.voice.speaking && this._aiInFlight === 0;
+    if (ready && this.face.smile > 0.62 && !this._smileThanked && now > this._frownCooldown) {
       this._smileThanked = true;
       this._frownCooldown = now + 14000;
-      const line = this.voice.makeWarning(c, "smile");
-      this._setSpeech(line);
-      this._voiceLog("ai", line);
-      if (!this.voice.speaking) this.voice.sayCustomer(c, line);
-    } else if (this.face.frown > 0.55 && now > this._frownCooldown) {
+      this._aiSay("face", { extra: { trigger: "smile" } });
+    } else if (ready && (this.face.surprise || 0) > 0.6 && now > this._frownCooldown) {
+      this._frownCooldown = now + 18000;
+      this._aiSay("face", { extra: { trigger: "surprise" } });
+    } else if (ready && this.face.frown > 0.55 && now > this._frownCooldown) {
       this._frownCooldown = now + 16000;
-      const line = this.voice.makeWarning(c, "frown");
-      this._setSpeech(line);
-      this._voiceLog("ai", line);
-      if (!this.voice.speaking) this.voice.sayCustomer(c, line);
+      this._aiSay("face", { extra: { trigger: "frown" } });
     }
   }
 
@@ -688,11 +891,7 @@ export class Game {
     this.dayStats.starsSum += detail.stars;
     this.servedCount++;
 
-    detail.line = this.voice.makeReaction(detail.stars, this.customer, {
-      smileBonus: detail.charmBonus,
-      burnt: detail.burnt,
-      missing: detail.missing,
-    });
+    detail.line = "…";
 
     this._updateHUD();
     this._updateQueue();
@@ -703,32 +902,7 @@ export class Game {
     else this.sfx.coin();
 
     this._showResult(detail);
-
-    const customer = this.customer;
-    const token = this.customerToken;
-    if (this.voice.aiEnabled) {
-      this.voice
-        .generateReaction({
-          customer,
-          order: customer.order,
-          stars: detail.stars,
-          smile: this.smileMeter / 100,
-          burnt: detail.burnt,
-          missing: detail.missing,
-          extra: detail.extra,
-          day: this.day,
-        })
-        .then((line) => {
-          if (this.customerToken !== token) return;
-          const el = $("result-line");
-          if (el) el.textContent = line;
-          this.voice.sayCustomer(customer, line, true);
-          this._voiceLog("ai", line);
-        });
-    } else {
-      this.voice.sayCustomer(customer, detail.line, true);
-      this._voiceLog("ai", detail.line);
-    }
+    this._requestResultLine(detail, "reaction");
 
     if (this.reputation <= 0) {
       setTimeout(() => this._gameOver(), 900);
@@ -820,7 +994,6 @@ export class Game {
     this.sfx.fail();
 
     const c = this.customer;
-    const line = this.voice.makeReaction(1, c, { smileBonus: 0, missing: c.order.toppings });
     const detail = {
       stars: 0,
       score: 0,
@@ -828,7 +1001,7 @@ export class Game {
       charmBonus: 0,
       repDelta: -8,
       timedOut: true,
-      line,
+      line: "…",
       missing: c.order.toppings,
       extra: [],
       burnt: this.pizza.model.bake > 1.18,
@@ -845,8 +1018,7 @@ export class Game {
     this._updateQueue();
     this._save();
     this._showResult(detail);
-    this.voice.sayCustomer(c, line, true);
-    this._voiceLog("ai", line);
+    this._requestResultLine(detail, "timeout");
 
     if (this.reputation <= 0) setTimeout(() => this._gameOver(), 900);
   }
@@ -972,6 +1144,8 @@ export class Game {
     if (this._isGameOver) return;
     this._isGameOver = true;
     this.phase = "result";
+    this._aiSpeakSeq++;
+    this.customerToken++;
     const html = `
       <div class="gameover">
         <div class="gameover-emoji">😵‍💫</div>
@@ -1062,12 +1236,12 @@ export class Game {
           <p>Kamerayı aç. İşaret parmağını imleç gibi kullan, <b>başparmak+işaret</b> pinch ile tıkla. Gülümsersen bahşiş artar, kaş çatarsan müşteri sabırsızlanır. 👍 başparmak = onay, 👋 el sallama = siparişi tekrar et.</p>
         </div>
         <div class="howto-box">
-          <strong>🎙️ Sesli Komut</strong>
-          <p>Mikrofonu aç ve konuş: “sos”, “mantar”, “fırına ver”, “fırından çıkar”, “dilimle”, “servis et”, “sıfırla”. Müşteri siparişini ve tepkilerini sesli okur.</p>
+          <strong>🎙️ Sesli Sohbet</strong>
+          <p>Mikrofonu aç ve konuş: “sos”, “mantar”, “fırına ver”, “dilimle”, “servis et”. Müşteri siparişini sesli okur, seninle gerçekten sohbet eder. Müşteri konuşurken mikrofon otomatik susar; sen söze başlayınca müşteriyi kesebilirsin.</p>
         </div>
         <div class="howto-box">
-          <strong>🤖 AI Müşteri</strong>
-          <p>Ayarlardan Ollama veya OpenAI uyumlu bir uç nokta bağlarsan müşteri her seferinde özgün tepkiler üretir. Bağlı değilse zengin şablon motoru devreye girer.</p>
+          <strong>🤖 AI & İkna</strong>
+          <p>Ayarlardan kendi Gemini anahtarını girersen müşteri gerçek bir AI olur; yoksa dahili yaratıcı beyin çalışır. Mikrofonla ikna edebilirsin: “Sucuğumuz çok taze, sucuklu yapalım mı?” dersen belki siparişini değiştirir. Yüz ifaden, el jestlerin ve tezgâhın durumu da tepkilere yansır.</p>
         </div>
       </div>
       <button class="btn btn--primary btn--block" data-action="howto-close">Anladım</button>
@@ -1085,10 +1259,9 @@ export class Game {
     const voiceOptions = (trVoices.length ? trVoices : voices)
       .map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === this.settings.voiceURI ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`)
       .join("");
-    const ai = this.settings.ai;
     const html = `
       <div class="modal-head">
-        <h2>Ses & AI Ayarları</h2>
+        <h2>Ses Ayarları</h2>
         <button class="modal-x" data-action="close" aria-label="Kapat">✕</button>
       </div>
 
@@ -1113,38 +1286,35 @@ export class Game {
       </div>
 
       <div class="settings-group">
-        <h3>🤖 Sesli AI Müşteri</h3>
+        <h3>🤖 Müşteri AI</h3>
+        <p class="settings-note">
+          Gerçek, dinamik diyalog için kendi Google Gemini anahtarını gir. Anahtar yalnızca bu tarayıcıda saklanır ve
+          doğrudan Google'a gönderilir; GitHub'a veya bir sunucuya yüklenmez. Anahtar yoksa oyun dahili yaratıcı
+          beyinle çalışmaya devam eder.
+        </p>
         <label class="field-row">
-          <span>Sağlayıcı</span>
-          <select id="set-ai-provider">
-            <option value="off" ${ai.provider === "off" ? "selected" : ""}>Kapalı (şablon motoru)</option>
-            <option value="ollama" ${ai.provider === "ollama" ? "selected" : ""}>Ollama (yerel)</option>
-            <option value="openai" ${ai.provider === "openai" ? "selected" : ""}>OpenAI uyumlu API</option>
-          </select>
-        </label>
-        <label class="switch-row">
-          <span>AI tepkilerini etkinleştir</span>
-          <input type="checkbox" id="set-ai-enabled" ${ai.enabled ? "checked" : ""} />
-        </label>
-        <label class="field-row">
-          <span>Uç nokta</span>
-          <input type="text" id="set-ai-endpoint" placeholder="http://localhost:11434" value="${esc(ai.endpoint || "")}" />
+          <span>Gemini API anahtarı</span>
+          <input type="password" id="set-gemini-key" value="${esc(this.settings.geminiKey || "")}" placeholder="AIza... (isteğe bağlı)" autocomplete="off" spellcheck="false" />
         </label>
         <label class="field-row">
           <span>Model</span>
-          <input type="text" id="set-ai-model" placeholder="llama3.1 / gpt-4o-mini" value="${esc(ai.model || "")}" />
+          <select id="set-ai-model">
+            <option value="gemini-3.5-flash-lite" ${this.settings.aiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>Gemini 3.5 Flash Lite (önerilen · hızlı)</option>
+            <option value="gemini-3.1-flash-lite" ${this.settings.aiModel === "gemini-3.1-flash-lite" ? "selected" : ""}>Gemini 3.1 Flash Lite</option>
+            <option value="gemini-3.5-flash" ${this.settings.aiModel === "gemini-3.5-flash" ? "selected" : ""}>Gemini 3.5 Flash (daha güçlü)</option>
+          </select>
         </label>
         <label class="field-row">
-          <span>API anahtarı (opsiyonel)</span>
-          <input type="password" id="set-ai-key" placeholder="sadece OpenAI uyumlu için" value="${esc(ai.apiKey || "")}" />
+          <span>Proxy adresi (isteğe bağlı)</span>
+          <input type="url" id="set-ai-proxy" value="${esc(this.settings.aiProxy || "")}" placeholder="https://... (anahtarı sunucuda saklamak için)" autocomplete="off" spellcheck="false" />
         </label>
+        <p class="settings-note">
+          Anahtarını paylaşmak istersen bir Cloudflare Worker proxy adresi ekleyebilirsin; oyun önce proxy'yi dener.
+        </p>
         <div class="settings-actions">
-          <button class="btn btn--ghost btn--sm" id="btn-test-ai">Bağlantıyı Test Et</button>
+          <button class="btn btn--ghost btn--sm" id="btn-test-ai">AI'yı Test Et</button>
           <span id="ai-test-result" class="status-line"></span>
         </div>
-        <p class="settings-note">
-          AI kapalıyken oyun tamamen çevrimdışı çalışır. Anahtar tarayıcıda saklanır; paylaşılan bilgisayarlarda kullanma.
-        </p>
       </div>
 
       <div class="modal-actions">
@@ -1163,47 +1333,64 @@ export class Game {
   }
 
   _readSettingsForm() {
-    const provider = $("set-ai-provider").value;
-    if (provider === "ollama" && !$("set-ai-endpoint").value) $("set-ai-endpoint").value = "http://localhost:11434";
     return {
       tts: $("set-tts").checked,
       sfx: $("set-sfx").checked,
       voiceURI: $("set-voice").value,
-      ai: {
-        provider,
-        enabled: $("set-ai-enabled").checked && provider !== "off",
-        endpoint: $("set-ai-endpoint").value.trim(),
-        model: $("set-ai-model").value.trim(),
-        apiKey: $("set-ai-key").value.trim(),
-      },
+      geminiKey: $("set-gemini-key").value.trim(),
+      aiModel: $("set-ai-model").value,
+      aiProxy: $("set-ai-proxy").value.trim(),
     };
   }
 
   _saveSettings() {
     const next = this._readSettingsForm();
-    this.settings = { ...this.settings, ...next, ai: next.ai };
+    this.settings = { ...this.settings, ...next };
     this.voice.settings = this.settings;
     this.voice.refreshVoice();
+    this.ai.settings = this.settings;
     this.sfx.setMuted(this.settings.sfx === false);
     if (!this.settings.tts) this.voice.stopSpeaking();
     saveJSON(GAME.settingsKey, this.settings);
     this._updateTtsButton();
+    this._updateAIBadge();
     this._toast("Ayarlar kaydedildi.", "success");
     this.closeModal();
   }
 
   async _testAI() {
-    const previous = this.settings;
-    this.settings = { ...this.settings, ...this._readSettingsForm() };
-    this.voice.settings = this.settings;
-    const res = await this.voice.testAI();
-    this.settings = previous;
-    this.voice.settings = this.settings;
     const el = $("ai-test-result");
     if (el) {
-      el.textContent = res.ok ? `✓ ${res.message}` : `✕ ${res.message}`;
-      el.classList.toggle("is-good", res.ok);
+      el.textContent = "Kontrol ediliyor...";
+      el.classList.remove("is-good");
     }
+    const key = $("set-gemini-key")?.value.trim() ?? this.settings.geminiKey;
+    const model = $("set-ai-model")?.value || this.settings.aiModel;
+    const proxy = $("set-ai-proxy")?.value.trim() ?? this.settings.aiProxy;
+    if (!proxy && key.length < 20) {
+      if (el) el.textContent = "ℹ️ Anahtar yok — dahili yaratıcı beyin kullanılıyor (sorun değil).";
+      return;
+    }
+    const probe = new AIBrain({ settings: { ...this.settings, geminiKey: key, aiModel: model, aiProxy: proxy } });
+    const res = await probe.ping();
+    if (!el) return;
+    if (res.ok) {
+      el.textContent = `✓ Hazır: ${probe.modeLabel}${probe.model ? ` · ${probe.model}` : ""}`;
+      el.classList.add("is-good");
+    } else {
+      el.textContent = `✕ Bağlanamadı: ${String(res.reason || "bilinmeyen hata").slice(0, 90)}`;
+    }
+  }
+
+  _updateAIBadge() {
+    const el = this.dom.aiBadge;
+    if (!el) return;
+    const online = this.ai.online;
+    el.textContent = online ? (this.settings.aiProxy ? "AI · Proxy" : "AI · Gemini") : "AI · Yerel";
+    el.classList.toggle("is-online", online);
+    el.title = online
+      ? `${this.ai.modeLabel} — ${this.settings.aiModel}`
+      : "Anahtar yok; dahili yaratıcı beyin çalışıyor. Ayarlardan Gemini anahtarı ekleyebilirsin.";
   }
 
   _updateTtsButton() {
@@ -1237,7 +1424,7 @@ export class Game {
     this._updateCamUI();
     if (!ok) {
       this._toast(
-        "Kamera açılamadı. localhost/HTTPS kullan ve izin ver. " + (this.vision.error?.message || ""),
+        "Kamera açılamadı. Tarayıcı izinlerini ve HTTPS bağlantısını kontrol et. " + (this.vision.error?.message || ""),
         "error"
       );
     } else {
@@ -1338,7 +1525,7 @@ export class Game {
     } else if (hand.gesture === "wave" && this._prevGesture !== "wave" && now > this._gestureCooldown) {
       this._gestureCooldown = now + 2600;
       if (this.customer) {
-        this._speakOrder();
+        this._speakOrder({ repeat: true });
         this._toast("👋 El sallama algılandı — sipariş tekrarlandı.", "info");
       }
     }
@@ -1347,19 +1534,33 @@ export class Game {
 
   _onFace(face) {
     this.face = face;
-    if (!face.present) return;
+    if (!face.present) {
+      if (this.dom.faceStatus) this.dom.faceStatus.textContent = "—";
+      return;
+    }
     // Anında görsel geri bildirim
     this.dom.smileFill.style.width = `${Math.round(face.smile * 100)}%`;
+    if (this.dom.faceStatus) {
+      const map = { happy: "😄 Mutlu", surprised: "😮 Şaşkın", angry: "😠 Gergin", neutral: "😐 Sakin" };
+      this.dom.faceStatus.textContent = map[face.emotion] || "—";
+    }
   }
 
   /* ===================== SES KOMUTLARI ===================== */
 
   _handleVoiceCommand(cmd, text) {
     this._voiceLog("you", text);
+    this._lastSaid = text;
+    this._lastSaidAt = performance.now();
+    this._lastCmd = cmd || null;
+
     if (!cmd) {
-      this._toast(`“${text}” anlaşılmadı.`, "warn");
+      this._toast(`“${text}” komut olarak tanınmadı; müşteri yine de duydu.`, "info");
+      this._aiPlayerReply(text, null);
       return;
     }
+
+    let reply = true;
     if (cmd.startsWith("tool:")) {
       const tool = cmd.slice(5);
       if (this.pizza.stage === "build" && this.pizza.doughReady) {
@@ -1375,8 +1576,10 @@ export class Game {
       } else {
         this._toast("Şu anda malzeme eklenemez.", "warn");
       }
+      this._aiPlayerReply(text, cmd);
       return;
     }
+
     switch (cmd) {
       case "bake":
         if (this.pizza.stage === "build") this.triggerPrimaryAction();
@@ -1389,7 +1592,10 @@ export class Game {
         if (this.pizza.stage === "cut") this.autoCut();
         break;
       case "serve":
-        if (this.pizza.stage === "cut") this.serve();
+        if (this.pizza.stage === "cut") {
+          this.serve();
+          reply = false;
+        }
         break;
       case "reset":
         this.resetPizza();
@@ -1404,13 +1610,25 @@ export class Game {
       case "mute":
         this.voice.stopSpeaking();
         this._toast("Ses susturuldu.", "info");
+        reply = false;
         break;
       case "repeat":
-        this._speakOrder();
+        this._speakOrder({ repeat: true });
+        reply = false;
         break;
       default:
         break;
     }
+
+    if (reply) this._aiPlayerReply(text, cmd);
+  }
+
+  _aiPlayerReply(text, cmd) {
+    if (this.phase !== "play" || !this.customer || this.customer.orderPending) return;
+    const now = performance.now();
+    if (now < this._playerReplyCooldown) return;
+    this._playerReplyCooldown = now + 2200;
+    this._aiSay("player", { extra: { said: text, command: cmd }, forceSpeak: true });
   }
 
   _onKeyDown(e) {

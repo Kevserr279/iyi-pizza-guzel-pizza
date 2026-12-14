@@ -1,4 +1,4 @@
-// Oyunun tüm veri katalogları: malzemeler, müşteriler, diyaloglar, yükseltmeler.
+// Oyunun tüm veri katalogları: malzemeler, müşteri kişilikleri, komutlar, yükseltmeler.
 
 export const GAME = {
   title: "İyi Pizza, Güzel Pizza",
@@ -33,6 +33,7 @@ export const TOPPINGS = [
   { id: "basil", name: "Fesleğen", icon: "🌿", kind: "topping" },
   { id: "pineapple", name: "Ananas", icon: "🍍", kind: "topping" },
   { id: "sausage", name: "Sosis", icon: "🌭", kind: "topping" },
+  { id: "sucuk", name: "Sucuk", icon: "🥓", kind: "topping" },
   { id: "tomato", name: "Domates", icon: "🍅", kind: "topping" },
   { id: "jalapeno", name: "Jalapeño", icon: "🌶️", kind: "topping" },
 ];
@@ -58,137 +59,32 @@ export const PERSONALITIES = [
     label: "Kibar",
     patience: 1.15,
     tip: 1.05,
-    moodLines: {
-      happy: ["Harika görünüyor!", "Çok naziksiniz.", "Böyle devam edin!"],
-      neutral: ["Acelem yok, beklerim.", "Güzel bir gün.", "Kokusu buraya kadar geldi."],
-      impatient: ["Biraz acele edebilir misiniz?", "Karnım çok acıktı...", "Ne zaman hazır olur?"],
-      angry: ["Gerçekten çok bekledim.", "Bu kadar uzun sürmezdi sanırım.", "Lütfen artık."],
-    },
   },
   {
     id: "hangry",
     label: "Sinirli Aç",
     patience: 0.82,
     tip: 1.0,
-    moodLines: {
-      happy: ["Eh, fena olmamış.", "Beklediğime değdi.", "Bugün size güvenmiştim."],
-      neutral: ["Hızlı olun, açlıktan ölüyorum.", "Siparişim ne zaman?", "Sabrım taşıyor."],
-      impatient: ["HÂLÂ hazır değil mi?!", "Midem kazınıyor!", "Beni oyalamayın!"],
-      angry: ["Bu bir felaket!", "Bir daha asla!", "Hesabı istiyorum!"],
-    },
   },
   {
     id: "foodie",
     label: "Gurme",
     patience: 1.0,
     tip: 1.25,
-    moodLines: {
-      happy: ["Tam kıvamında!", "Şefin dokunuşunu hissettim.", "Malzemeler çok taze."],
-      neutral: ["Umarım fırın sıcaklığı doğrudur.", "Kenarlar iyi görünüyor.", "Merakla bekliyorum."],
-      impatient: ["Pizza biraz bekledi galiba.", "Sos biraz daha olabilirdi.", "Fırın kokusu geldi ama..."],
-      angry: ["Böyle bir pizza servis edilemez.", "Yazık, malzemeler harcanmış.", "Ben buna pizza demem."],
-    },
   },
   {
     id: "chill",
     label: "Rahat",
     patience: 1.35,
     tip: 0.95,
-    moodLines: {
-      happy: ["Süper, teşekkürler!", "Rahat rahat yiyeyim.", "Harika iş."],
-      neutral: ["Acele etmeyin, keyif işi.", "Ben birazdan yerim.", "Güzel müzik vardı içeride."],
-      impatient: ["Ufak bir hatırlatma yapayım dedim.", "Karnım homurdanıyor.", "Bir kahve daha alayım mı?"],
-      angry: ["Ah, bu kadar da olmaz.", "Neyse, kısmet değilmiş.", "Yine de teşekkürler."],
-    },
   },
   {
     id: "kid",
     label: "Çocuk",
     patience: 1.25,
     tip: 1.1,
-    moodLines: {
-      happy: ["Pizzam çok güzel!", "En sevdiğim sensin!", "Rick and Morty izlerken yerim!"],
-      neutral: ["Pizzam ne zaman gelecek?", "Peynir çok severim.", "Annem burada mı?"],
-      impatient: ["Acıktım artık!", "Pizzam nerede kaldı?", "Sıkıldım!"],
-      angry: ["Pizzamı istiyorum!", "Beklemek istemiyorum!", "Ağlayacağım!"],
-    },
   },
 ];
-
-export const ORDER_LINES = {
-  intro: [
-    "Merhaba! Ben {name}.",
-    "Selam, ben {name}.",
-    "İyi akşamlar, {name} benim.",
-    "{name} benim, sipariş vermeye geldim.",
-  ],
-  sauce: [
-    "Domates soslu bir pizza istiyorum.",
-    "Bol soslu olsun lütfen.",
-  ],
-  sauceOff: ["Sossuz olsun lütfen."],
-  cheese: ["Üzerine mozzarella.", "Bol peynirli olsun.", "Peynirsiz olmaz."],
-  cheeseOff: ["Peynir istemiyorum."],
-  toppingJoin: " ve ",
-  toppingEnd: " istiyorum.",
-  bake: {
-    light: "Hafif pişmiş olsun.",
-    normal: "Normal pişsin.",
-    well: "İyi pişmiş, kenarları çıtır çıtır olsun.",
-  },
-  slices: ["{n} dilim olsun.", "{n} dilim lütfen.", "Tam {n} dilim kesin."],
-};
-
-export const REACTIONS = {
-  5: [
-    "Mükemmel bir pizza! Ağzımda eridi.",
-    "Bu şimdiye kadar yediğim en iyi pizza!",
-    "Tam istediğim gibi olmuş, ellerine sağlık!",
-    "Kusursuz! Bu dükkânı herkese söyleyeceğim.",
-  ],
-  4: [
-    "Çok güzel olmuş, teşekkürler!",
-    "Neredeyse mükemmel. Çok lezzetli!",
-    "Harika bir pizza, birazcık daha olabilirdi ama bayıldım.",
-    "Bunu tekrar sipariş edeceğim!",
-  ],
-  3: [
-    "Fena değil, idare eder.",
-    "Eh, açlığımı giderdi.",
-    "Biraz farklı olmuş ama yenir.",
-    "İdare eder, ama beklentim daha yüksekti.",
-  ],
-  2: [
-    "Hmm, pek beklediğim gibi değil.",
-    "Bazı şeyler eksik gibi...",
-    "Biraz hayal kırıklığı oldu.",
-    "Yine de teşekkürler... sanırım.",
-  ],
-  1: [
-    "Bu... bu pizza değil ki!",
-    "Çok kötü, özür dilerim ama yiyemem.",
-    "Siparişi tamamen yanlış anlamışsınız.",
-    "Bir daha buradan sipariş vermem.",
-  ],
-};
-
-export const WARNINGS = {
-  patience: [
-    "Bir hatırlatayım, siparişim hâlâ burada değil.",
-    "Sabrım azalıyor, ne kadar kaldı acaba?",
-    "Beklemekten sıkıldım biraz.",
-  ],
-  smile: [
-    "Gülümsemeniz çok tatlı, iştahım açıldı!",
-    "Bu gülüşle pizzanız daha da lezzetli olacak.",
-    "Gülümsediğinizi görünce içim rahatladı.",
-  ],
-  frown: [
-    "Yüzünüz neden asık? Bir sorun mu var?",
-    "Kaşlarınızı çattınız, beni biraz korkuttunuz.",
-    "Endişelendim, pizza yanıyor mu?",
-  ],
-};
 
 export const UPGRADES = [
   {
@@ -244,6 +140,7 @@ export const STT_COMMANDS = [
   { re: /fesleğen|feslegen/i, cmd: "tool:basil" },
   { re: /ananas/i, cmd: "tool:pineapple" },
   { re: /sosis/i, cmd: "tool:sausage" },
+  { re: /sucuk/i, cmd: "tool:sucuk" },
   { re: /domates/i, cmd: "tool:tomato" },
   { re: /jalapeno|jalapeño|acı biber/i, cmd: "tool:jalapeno" },
   { re: /fırına|firin|pişir|pisir/i, cmd: "bake" },

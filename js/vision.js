@@ -37,7 +37,7 @@ export class VisionManager {
     this.faceLandmarker = null;
 
     this.hand = { present: false, x: 0.5, y: 0.5, pinch: false, gesture: "none" };
-    this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0 };
+    this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0, surprise: 0, browUp: 0, eyeWide: 0, emotion: "neutral" };
 
     this._lastDetect = 0;
     this._raf = null;
@@ -45,6 +45,7 @@ export class VisionManager {
     this._palmHistory = [];
     this._lastSmile = 0;
     this._lastFrown = 0;
+    this._lastSurprise = 0;
   }
 
   get enabled() {
@@ -135,7 +136,7 @@ export class VisionManager {
     }
     if (this.video) this.video.srcObject = null;
     this.hand = { present: false, x: 0.5, y: 0.5, pinch: false, gesture: "none" };
-    this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0 };
+    this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0, surprise: 0, browUp: 0, eyeWide: 0, emotion: "neutral" };
     this.onHand(this.hand);
     this.onFace(this.face);
     if (this.octx) this.octx.clearRect(0, 0, this.overlay.width, this.overlay.height);
@@ -247,29 +248,48 @@ export class VisionManager {
     const lm = res?.faceLandmarks?.[0];
 
     if (!shapes) {
-      this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0 };
+      this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0, surprise: 0, browUp: 0, eyeWide: 0, emotion: "neutral" };
       this._lastSmile *= 0.9;
       this._lastFrown *= 0.9;
+      this._lastSurprise *= 0.9;
       this.onFace(this.face);
       return;
     }
 
-    const get = (name) => {
-      const c = shapes.find((s) => s.categoryName === name);
-      return c ? c.score : 0;
-    };
+    const map = {};
+    for (const s of shapes) map[s.categoryName] = s.score;
+    const get = (name) => map[name] || 0;
 
     const rawSmile = (get("mouthSmileLeft") + get("mouthSmileRight")) / 2;
     const rawFrown = (get("browDownLeft") + get("browDownRight")) / 2;
+    const rawBrowUp = (get("browInnerUp") + get("browOuterUpLeft") + get("browOuterUpRight")) / 3;
+    const rawEyeWide = (get("eyeWideLeft") + get("eyeWideRight")) / 2;
+    const jawOpen = get("jawOpen");
+    const rawSurprise = Math.min(1, rawBrowUp * 0.45 + rawEyeWide * 0.35 + jawOpen * 0.55);
+
     // Yumuşatma
     this._lastSmile = this._lastSmile * 0.7 + rawSmile * 0.3;
     this._lastFrown = this._lastFrown * 0.7 + rawFrown * 0.3;
+    this._lastSurprise = this._lastSurprise * 0.68 + rawSurprise * 0.32;
+
+    const smile = Math.min(1, this._lastSmile * 1.6);
+    const frown = Math.min(1, this._lastFrown * 1.5);
+    const surprise = Math.min(1, this._lastSurprise * 1.25);
+
+    let emotion = "neutral";
+    if (smile > 0.45) emotion = "happy";
+    else if (surprise > 0.5) emotion = "surprised";
+    else if (frown > 0.45) emotion = "angry";
 
     this.face = {
       present: true,
-      smile: Math.min(1, this._lastSmile * 1.6),
-      frown: Math.min(1, this._lastFrown * 1.5),
-      mouthOpen: get("jawOpen"),
+      smile,
+      frown,
+      mouthOpen: jawOpen,
+      surprise,
+      browUp: rawBrowUp,
+      eyeWide: rawEyeWide,
+      emotion,
       landmarks: lm,
     };
     this.onFace(this.face);
@@ -314,8 +334,10 @@ export class VisionManager {
     if (this.face.present) {
       const smile = this.face.smile;
       const frown = this.face.frown;
+      const surprise = this.face.surprise || 0;
       let label = "😐";
       if (smile > 0.5) label = "😄";
+      else if (surprise > 0.55) label = "😮";
       else if (smile > 0.25) label = "🙂";
       else if (frown > 0.45) label = "😠";
       ctx.font = `${Math.round(h * 0.11)}px system-ui, sans-serif`;
