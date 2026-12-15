@@ -1,44 +1,43 @@
 // İstemci taraflı müşteri beyni.
 // Anahtar varsa doğrudan Gemini'ye bağlanır (GitHub Pages'te sunucu gerekmez),
 // anahtar yoksa ya da istek başarısız olursa yaratıcı yerel beyin devreye girer.
-import { BAKE, TOPPINGS, TOPPING_MAP } from "./config.js";
-import { choice, clamp, rand } from "./utils.js";
+//
+// v2: Model listesi anahtardan otomatik keşfedilir (ListModels), gerçek çok turlu
+// diyalog kurulur, sipariş iknası zenginleştirilir ve Gemini TTS ile doğal ses üretilir.
+import { BAKE, TOPPINGS, TOPPING_MAP, TOPPING_ADJ } from "./config.js";
+import { choice, clamp } from "./utils.js";
 
-const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-// Sırayla denenecek modeller (biri kullanımdan kalkarsa diğerine geçer).
-const MODEL_FALLBACKS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash"];
+const API_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const MODELS_CACHE_KEY = "iyi-pizza-guzel-pizza.models.v1";
+const MODELS_CACHE_MS = 30 * 60 * 1000;
+const CHAT_FALLBACKS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-3.5-flash",
+];
+const TTS_FALLBACKS = [
+  "gemini-3.1-flash-tts-preview",
+  "gemini-2.5-flash-preview-tts",
+  "gemini-2.5-flash-tts",
+  "gemini-2.5-pro-preview-tts",
+];
 const FOOD_IDS = TOPPINGS.filter((t) => t.kind === "topping").map((t) => t.id);
-
-const TOPPING_ADJ = {
-  sauce: "soslu",
-  cheese: "peynirli",
-  pepperoni: "pepperonili",
-  mushroom: "mantarlı",
-  olive: "zeytinli",
-  onion: "soğanlı",
-  pepper: "biberli",
-  basil: "fesleğenli",
-  pineapple: "ananaslı",
-  sausage: "sosisli",
-  sucuk: "sucuklu",
-  tomato: "domatesli",
-  jalapeno: "jalapeñolu",
-};
 
 // Oyuncunun konuşmasında geçen malzeme adları (çevrimdışı ikna için).
 const SPEECH_TOPPINGS = [
-  { id: "pepperoni", re: /pepperoni|salam/i },
-  { id: "sucuk", re: /sucuk/i },
-  { id: "sausage", re: /sosis/i },
-  { id: "mushroom", re: /mantar/i },
-  { id: "olive", re: /zeytin/i },
-  { id: "onion", re: /soğan|sogan/i },
-  { id: "pepper", re: /biber|yeşil biber|yesil biber/i },
-  { id: "basil", re: /fesleğen|feslegen|reyhan/i },
-  { id: "pineapple", re: /ananas/i },
-  { id: "tomato", re: /domates/i },
-  { id: "jalapeno", re: /jalapeno|jalapeño|acı biber|aci biber/i },
+  { id: "pepperoni", add: /pepperoni|salam/i, remove: /pepperoni(siz|suz)|pepperoni\s+olmasın|pepperoni\s+istemiyorum|pepperoni(yi)?\s+çıkar/i },
+  { id: "sucuk", add: /sucuk/i, remove: /sucuk(suz|süz|sız|siz)|sucuk\s+olmasın|sucuk\s+istemiyorum|sucuğu\s+çıkar/i },
+  { id: "sausage", add: /sosis/i, remove: /sosis(siz|suz)|sosis\s+olmasın|sosis\s+istemiyorum|sosisi\s+çıkar/i },
+  { id: "mushroom", add: /mantar/i, remove: /mantar(sız|suz|siz|süz)|mantar\s+olmasın|mantar\s+istemiyorum|mantarı\s+çıkar/i },
+  { id: "olive", add: /zeytin/i, remove: /zeytin(siz|suz)|zeytin\s+olmasın|zeytin\s+istemiyorum|zeytini\s+çıkar/i },
+  { id: "onion", add: /soğan|sogan/i, remove: /(soğan|sogan)(sız|suz)|soğan\s+olmasın|soğan\s+istemiyorum|soğanı\s+çıkar/i },
+  { id: "pepper", add: /biber|yeşil biber|yesil biber/i, remove: /biber(siz|suz)|biber\s+olmasın|biber\s+istemiyorum|biberi\s+çıkar/i },
+  { id: "basil", add: /fesleğen|feslegen|reyhan/i, remove: /fesleğen(siz|suz)|fesleğen\s+olmasın|fesleğen\s+istemiyorum/i },
+  { id: "pineapple", add: /ananas/i, remove: /ananas(sız|suz)|ananas\s+olmasın|ananas\s+istemiyorum/i },
+  { id: "tomato", add: /\bdomates\b/i, remove: /domates(siz|suz)|domates\s+olmasın|domates\s+istemiyorum|domatesi\s+çıkar/i },
+  { id: "jalapeno", add: /jalapeno|jalapeño|acı biber|aci biber/i, remove: /jalapeno(suz|süz)|acı biber\s+olmasın|acı biber\s+istemiyorum/i },
 ];
 
 const SYSTEM = [
@@ -53,9 +52,10 @@ const SYSTEM = [
   "Eksik/fazla malzeme, pişme durumu ve dilim sayısı gibi gerçeklerle çelişme.",
   "Sipariş repliğinde birinci tekil şahıs kullan; pizzacıya kendi isteğini söyle. Oyuncuya talimat, öğüt veya tarif verme.",
   'Örnek sipariş üslubu: "Ben Elif. İnce hamurlu, bol mozzarellalı, mantarlı bir pizza istiyorum; kenarları çıtır, sekiz dilim olsun."',
-  "Çıktıyı SADECE şu JSON şemasıyla ver: {\"say\": \"replik\", \"order\": null veya {\"sauce\":true/false, \"cheese\":true/false, \"toppings\":[\"id\"], \"bake\":\"light|normal|well\", \"slices\":sayı}}.",
-  "order alanını YALNIZCA oyuncu ikna ettiyse ve sipariş gerçekten değişiyorsa doldur; aksi halde null bırak.",
+  "Oyuncu siparişini değiştirmeni önerirse gerçekten düşün: tazelik, lezzet, ikram, öneri veya ikna edici bir gerekçe varsa kişiliğine göre kabul edebilirsin.",
+  "Siparişi değiştirmeyi kabul edersen order alanında YALNIZCA değişen alanları doldur; sipariş aynı kalacaksa order=null bırak.",
   "Siparişi değiştirirken sadece izin verilen malzeme kimliklerini kullan. Oyuncuya uydurma malzeme yazdırma.",
+  "Çıktıyı SADECE şu JSON şemasıyla ver: {\"say\": \"replik\", \"order\": null veya {\"sauce\":true/false, \"cheese\":true/false, \"toppings\":[\"id\"], \"bake\":\"light|normal|well\", \"slices\":sayı}}.",
 ].join(" ");
 
 const KIND_TASKS = {
@@ -110,12 +110,77 @@ function parseJsonLoose(text) {
   return null;
 }
 
+function stripModelPrefix(name) {
+  return String(name || "").replace(/^models\//, "").trim();
+}
+
+function modelScore(id) {
+  let score = 0;
+  if (/flash-lite/.test(id)) score += 120;
+  else if (/flash/.test(id)) score += 100;
+  else if (/pro/.test(id)) score += 70;
+  else score += 20;
+  if (/thinking|image|embedding|aqa|tts|live|audio|vision|robotics|computer-use|learnlm/i.test(id)) score -= 300;
+  if (/preview|exp|experimental|deprecated/i.test(id)) score -= 12;
+  const v = id.match(/(\d+)(?:\.(\d+))?/);
+  if (v) score += Number(v[1]) * 12 + Number(v[2] || 0);
+  if (/latest/.test(id)) score += 4;
+  return score;
+}
+
+function ttsScore(id) {
+  let score = 0;
+  if (/flash.*tts/i.test(id)) score += 120;
+  else if (/pro.*tts/i.test(id)) score += 70;
+  else if (/tts/i.test(id)) score += 40;
+  if (/preview/i.test(id)) score -= 4;
+  const v = id.match(/(\d+)(?:\.(\d+))?/);
+  if (v) score += Number(v[1]) * 12 + Number(v[2] || 0);
+  return score;
+}
+
+function readModelCache() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(MODELS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.models) || !parsed.at) return null;
+    if (Date.now() - Number(parsed.at) > MODELS_CACHE_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeModelCache(models) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(MODELS_CACHE_KEY, JSON.stringify({ at: Date.now(), models }));
+  } catch {
+    /* ignore */
+  }
+}
+
 export class AIBrain {
   constructor({ settings }) {
     this.settings = settings;
     this.lastError = "";
     this.lastMode = "local";
+    this.lastModelsError = "";
+    this.activeModel = "";
+    this.activeTtsModel = "";
+    this.lastTtsError = "";
     this._inflight = 0;
+    this._models = null;
+    this._modelsAt = 0;
+    this._modelsPromise = null;
+
+    const cached = readModelCache();
+    if (cached) {
+      this._models = cached.models;
+      this._modelsAt = Number(cached.at) || 0;
+    }
   }
 
   get apiKey() {
@@ -127,7 +192,7 @@ export class AIBrain {
   }
 
   get model() {
-    return String(this.settings.aiModel || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+    return String(this.settings.aiModel || "auto").trim() || "auto";
   }
 
   get hasKey() {
@@ -143,9 +208,101 @@ export class AIBrain {
   }
 
   get modeLabel() {
-    if (this.lastMode === "gemini") return "Gemini · çevrimiçi";
+    if (this.lastMode === "gemini") {
+      return this.activeModel ? `Gemini · ${this.activeModel}` : "Gemini · çevrimiçi";
+    }
     if (this.lastMode === "proxy") return "Proxy · çevrimiçi";
     return "Yerel yaratıcı beyin";
+  }
+
+  /* ---------------- Model keşfi ---------------- */
+
+  resetDiscovery() {
+    this._models = null;
+    this._modelsAt = 0;
+    this._modelsPromise = null;
+    this.lastModelsError = "";
+    this.activeModel = "";
+    this.activeTtsModel = "";
+  }
+
+  async listModels({ force = false } = {}) {
+    if (!this.hasKey) return [];
+    const now = Date.now();
+    if (!force && this._models && now - this._modelsAt < MODELS_CACHE_MS) return this._models;
+    if (this._modelsPromise) return this._modelsPromise;
+
+    this._modelsPromise = (async () => {
+      try {
+        const data = await this._fetchJson(`${API_BASE}/models?pageSize=1000`, null, 12000, true, "GET");
+        const raw = Array.isArray(data?.models) ? data.models : [];
+        const models = raw
+          .filter((m) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+          .map((m) => {
+            const id = stripModelPrefix(m.name || m.baseModelId);
+            return {
+              id,
+              label: m.displayName || id,
+              description: m.description || "",
+              thinking: Boolean(m.thinking),
+              tts: /tts/i.test(id) || /text-to-speech|speech/i.test(m.description || ""),
+            };
+          })
+          .filter((m) => m.id);
+        this._models = models;
+        this._modelsAt = Date.now();
+        this.lastModelsError = "";
+        writeModelCache(models);
+        return models;
+      } catch (err) {
+        this.lastModelsError = String(err?.message || err);
+        return this._models || [];
+      } finally {
+        this._modelsPromise = null;
+      }
+    })();
+
+    return this._modelsPromise;
+  }
+
+  async resolveChatModels() {
+    const list = await this.listModels();
+    const chatModels = list.filter((m) => !m.tts);
+    const preferred = this.model !== "auto" ? this.model : "";
+    const ranked = chatModels.slice().sort((a, b) => modelScore(b.id) - modelScore(a.id));
+    const ordered = [];
+    const push = (m) => {
+      if (!m?.id) return;
+      if (ordered.some((x) => x.id === m.id)) return;
+      ordered.push(m);
+    };
+
+    if (preferred) {
+      const found = chatModels.find((m) => m.id === preferred || m.id.startsWith(preferred));
+      push(found || { id: preferred, thinking: false, tts: false });
+    }
+    for (const m of ranked) push(m);
+    if (!ordered.length) {
+      for (const id of CHAT_FALLBACKS) push({ id, thinking: false, tts: false });
+    }
+    return ordered.slice(0, 4);
+  }
+
+  async resolveTtsModels() {
+    const list = await this.listModels();
+    const ttsModels = list.filter((m) => m.tts || /tts/i.test(m.id));
+    const ranked = ttsModels.slice().sort((a, b) => ttsScore(b.id) - ttsScore(a.id));
+    const ordered = [];
+    const push = (m) => {
+      if (!m?.id) return;
+      if (ordered.some((x) => x.id === m.id)) return;
+      ordered.push(m);
+    };
+    for (const m of ranked) push(m);
+    if (!ordered.length) {
+      for (const id of TTS_FALLBACKS) push({ id, tts: true });
+    }
+    return ordered.slice(0, 3);
   }
 
   async ping() {
@@ -153,15 +310,29 @@ export class AIBrain {
     try {
       const res = await this.chat({
         kind: "ambient",
-        customer: { name: "Deneme", personality: "normal", mood: "sakin", patience: 100, order: { sauce: true, cheese: true, toppings: [], bake: "normal", slices: 8 } },
+        customer: {
+          name: "Deneme",
+          personality: "normal",
+          mood: "sakin",
+          patience: 100,
+          order: { sauce: true, cheese: true, toppings: [], bake: "normal", slices: 8 },
+        },
         player: { said: "", face: {} },
         history: [],
       });
-      return { ok: Boolean(res && res.say), reason: this.lastError, mode: this.lastMode, model: this.model };
+      return {
+        ok: Boolean(res && res.say),
+        reason: this.lastError,
+        mode: this.lastMode,
+        model: this.activeModel || this.model,
+        modelsError: this.lastModelsError,
+      };
     } catch (err) {
       return { ok: false, reason: String(err?.message || err), mode: this.lastMode };
     }
   }
+
+  /* ---------------- Sohbet ---------------- */
 
   /**
    * Müşteri repliği üretir. Dönüş: { say: string, order: object|null, mode }
@@ -252,37 +423,38 @@ export class AIBrain {
   /* ---------------- Gemini (BYOK) ---------------- */
 
   async _viaGemini(payload) {
-    const prompt = this._buildPrompt(payload);
-    const ordered = [this.model, ...MODEL_FALLBACKS].filter((m, i, arr) => arr.indexOf(m) === i);
+    const ordered = await this.resolveChatModels();
+    const deadline = Date.now() + 24000;
     let lastErr = null;
 
     for (const model of ordered) {
+      if (Date.now() > deadline) break;
       try {
-        const parsed = await this._geminiOnce(model, prompt);
-        if (model !== this.model) this.lastError = `Model değişti: ${model}`;
+        const parsed = await this._geminiOnce(model, payload);
+        this.activeModel = model.id;
         return parsed;
       } catch (err) {
         lastErr = err;
         const msg = String(err?.message || "");
-        // Model yoksa veya geçici yük/bağlantı hatasıysa sıradakini dene.
+        if (/API key|API_KEY|permission|unauthorized|401|403|invalid key/i.test(msg)) throw err;
         const retryable =
-          /404|not found|no longer available|not supported|invalid argument|503|429|high demand|overloaded|zaman aşımı|timeout|bağlantı hatası|CORS|fetch/i.test(
+          /400|404|not found|no longer available|not supported|invalid argument|503|429|high demand|overloaded|zaman aşımı|timeout|bağlantı hatası|CORS|fetch|network/i.test(
             msg
           );
         if (!retryable) throw err;
         if (/503|429|high demand|overloaded/i.test(msg)) {
-          await new Promise((resolve) => setTimeout(resolve, 350));
+          await new Promise((resolve) => setTimeout(resolve, 380));
         }
       }
     }
     throw lastErr || new Error("Uygun Gemini modeli bulunamadı.");
   }
 
-  async _geminiOnce(model, prompt) {
-    const generationConfig = {
-      temperature: 1.08,
+  async _geminiOnce(model, payload) {
+    const fullConfig = {
+      temperature: 1.02,
       topP: 0.95,
-      maxOutputTokens: 360,
+      maxOutputTokens: 420,
       responseMimeType: "application/json",
       responseSchema: {
         type: "OBJECT",
@@ -302,15 +474,12 @@ export class AIBrain {
         required: ["say"],
       },
     };
-    // "flash" (lite olmayan) modellerde düşünme bütçesi JSON'u boğabiliyor.
-    if (/flash/i.test(model) && !/lite/i.test(model)) {
-      generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    }
+    if (model.thinking) fullConfig.thinkingConfig = { thinkingBudget: 0 };
 
     const body = {
       systemInstruction: { parts: [{ text: SYSTEM }] },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig,
+      contents: this._buildContents(payload),
+      generationConfig: fullConfig,
       safetySettings: [
         { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
         { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
@@ -319,34 +488,85 @@ export class AIBrain {
       ],
     };
 
-    const url = `${GEMINI_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
-    const data = await this._fetchJson(url, body, 16000);
+    const url = `${API_BASE}/models/${encodeURIComponent(model.id)}:generateContent`;
+    let data;
+    try {
+      data = await this._fetchJson(url, body, 20000);
+    } catch (err) {
+      const msg = String(err?.message || "");
+      if (!/response|schema|thinking|invalid argument/i.test(msg)) throw err;
+      // Bazı modeller yapılandırılmış çıktıyı veya thinking alanını kabul etmez.
+      const slim = {
+        ...body,
+        generationConfig: {
+          temperature: 1.02,
+          topP: 0.95,
+          maxOutputTokens: 420,
+          responseMimeType: "application/json",
+        },
+      };
+      data = await this._fetchJson(url, slim, 20000);
+    }
+
     const parts = data?.candidates?.[0]?.content?.parts || [];
     const text = parts
       .filter((p) => p && !p.thought)
       .map((p) => p.text || "")
       .join(" ")
       .trim();
-    if (!text) throw new Error("Gemini boş yanıt döndürdü.");
+    if (!text) {
+      const reason = data?.candidates?.[0]?.finishReason || "boş yanıt";
+      throw new Error(`Gemini yanıt üretemedi (${reason}).`);
+    }
     const parsed = parseJsonLoose(text);
     if (!parsed) throw new Error("Gemini geçerli JSON döndürmedi.");
     return parsed;
   }
 
+  _buildContents(payload) {
+    const said = String(payload?.player?.said || "").trim();
+    let turns = Array.isArray(payload?.dialog) ? payload.dialog.slice(-10) : [];
+    if (said && turns.length) {
+      const last = turns[turns.length - 1];
+      if (last?.role === "user" && String(last.text || "").trim() === said) turns = turns.slice(0, -1);
+    }
+
+    const contents = [];
+    const pushPart = (role, text) => {
+      const value = String(text || "").trim().slice(0, 520);
+      if (!value) return;
+      const prefixed = `${role === "model" ? "MÜŞTERİ" : "OYUNCU"}: ${value}`;
+      const last = contents[contents.length - 1];
+      if (last && last.role === role) {
+        last.parts.push({ text: prefixed });
+      } else {
+        contents.push({ role, parts: [{ text: prefixed }] });
+      }
+    };
+
+    for (const turn of turns) {
+      pushPart(turn?.role === "model" ? "model" : "user", turn?.text);
+    }
+    contents.push({ role: "user", parts: [{ text: this._buildPrompt(payload) }] });
+    return contents;
+  }
+
   async _viaProxy(payload) {
-    const data = await this._fetchJson(this.proxyUrl, payload, 18000);
+    const data = await this._fetchJson(this.proxyUrl, payload, 18000, false);
     if (typeof data === "string") return { say: data };
     return data?.text ? { say: data.text, order: data.order } : data;
   }
 
-  async _fetchJson(url, body, timeoutMs) {
+  async _fetchJson(url, body, timeoutMs, useKey = true, method = null) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const headers = { "Content-Type": "application/json" };
+      if (useKey) headers["x-goog-api-key"] = this.apiKey;
       const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        method: method || (body == null ? "GET" : "POST"),
+        headers,
+        body: body == null ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
       const text = await res.text();
@@ -359,7 +579,7 @@ export class AIBrain {
       if (!res.ok) {
         const msg =
           (data && data.error && data.error.message) || (typeof data === "string" ? data : "") || `HTTP ${res.status}`;
-        throw new Error(`AI ${res.status}: ${String(msg).slice(0, 160)}`);
+        throw new Error(`AI ${res.status}: ${String(msg).slice(0, 180)}`);
       }
       return data;
     } catch (err) {
@@ -405,7 +625,7 @@ export class AIBrain {
           (Number(face.frown) || 0) * 100
         )}, şaşkınlık %${Math.round((Number(face.surprise) || 0) * 100)}, ağız açıklığı %${Math.round(
           (Number(face.mouthOpen) || 0) * 100
-        )}`
+        )}, ifade: ${face.emotion || "nötr"}`
       : "kamera kapalı veya yüz algılanmadı";
 
     let task = KIND_TASKS[kind] || KIND_TASKS.ambient;
@@ -461,10 +681,63 @@ export class AIBrain {
       history ? `Daha önce söylediklerin (tekrar etme):\n${history}` : "",
       "",
       `GÖREV: ${task}`,
+      "İPUCU: Oyuncu sipariş değişikliği önerdiyse önce niyetini tart; kabul edersen order içinde sadece değişen alanları doldur. Aynı sipariş için order=null.",
       'Çıktı: {"say": "...", "order": null}',
     ]
       .filter(Boolean)
       .join("\n");
+  }
+
+  /* ---------------- Gemini doğal ses ---------------- */
+
+  async synthesizeSpeech(text, { voice = "Kore" } = {}) {
+    if (!this.hasKey) throw new Error("Gemini anahtarı yok.");
+    const clean = String(text || "").trim().slice(0, 600);
+    if (!clean) throw new Error("Seslendirilecek metin yok.");
+    const models = await this.resolveTtsModels();
+    const deadline = Date.now() + 20000;
+    let lastErr = null;
+
+    outer: for (const model of models) {
+      for (const withLang of [true, false]) {
+        if (Date.now() > deadline) break outer;
+        try {
+          const speechConfig = {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+          };
+          if (withLang) speechConfig.languageCode = "tr-TR";
+          const body = {
+            contents: [{ role: "user", parts: [{ text: clean }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig,
+            },
+          };
+          const data = await this._fetchJson(
+            `${API_BASE}/models/${encodeURIComponent(model.id)}:generateContent`,
+            body,
+            14000
+          );
+          const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p?.inlineData?.data);
+          if (!part) throw new Error("TTS ses verisi döndürmedi.");
+          this.activeTtsModel = model.id;
+          this.lastTtsError = "";
+          return {
+            data: part.inlineData.data,
+            mimeType: part.inlineData.mimeType || "audio/L16;rate=24000",
+            model: model.id,
+          };
+        } catch (err) {
+          lastErr = err;
+          const msg = String(err?.message || "");
+          if (withLang && /language|speech|invalid argument|400/i.test(msg)) continue;
+          break;
+        }
+      }
+    }
+
+    this.lastTtsError = String(lastErr?.message || lastErr || "Gemini TTS kullanılamadı.");
+    throw lastErr || new Error(this.lastTtsError);
   }
 
   /* ---------------- Yerel yaratıcı beyin ---------------- */
@@ -671,26 +944,31 @@ export class AIBrain {
     // 1) Sipariş değiştirme / ikna denemesi
     const proposal = this._detectProposal(text, order);
     if (proposal) {
-      const acceptChance = { foodie: 0.86, polite: 0.7, chill: 0.72, kid: 0.78, hangry: 0.52 }[personality] ?? 0.68;
-      const persuasive = /(taze|öner|onere|deneyelim|yapalım|yapalim|ister misin|harika|bayıl|bayil|bedava|ikram|eminim|en sevdiğim|süper|super|çok güzel|cok guzel)/.test(
-        text
-      );
-      const chance = clamp(acceptChance + (persuasive ? 0.18 : 0), 0, 0.97);
+      const baseChance = { foodie: 0.86, polite: 0.7, chill: 0.72, kid: 0.78, hangry: 0.52 }[personality] ?? 0.68;
+      const persuasive =
+        /(taze|öner|onere|deneyelim|yapalım|yapalim|ister misin|harika|bayıl|bayil|bedava|ikram|eminim|en sevdiğim|süper|super|çok güzel|cok guzel|miss gibi|mis gibi|enfes|indirim)/.test(
+          text
+        );
+      const isRemoval = proposal.kind === "removeTopping" || (proposal.kind === "cheese" && proposal.value === false) || (proposal.kind === "sauce" && proposal.value === false);
+      const easy = proposal.kind === "bake" || proposal.kind === "slices" || isRemoval;
+      const chance = clamp(baseChance + (persuasive ? 0.18 : 0) + (easy ? 0.08 : 0), 0.2, 0.97);
       if (Math.random() < chance) {
         const patched = this._applyProposal(order, proposal);
         const label =
           proposal.kind === "topping"
             ? TOPPING_MAP[proposal.id]?.name || proposal.id
-            : proposal.kind === "cheese"
-              ? "peynir"
-              : proposal.kind === "sauce"
-                ? "sos"
-                : proposal.kind === "bake"
-                  ? BAKE[proposal.value]?.label
-                  : "dilim";
+            : proposal.kind === "removeTopping"
+              ? TOPPING_MAP[proposal.id]?.name || proposal.id
+              : proposal.kind === "cheese"
+                ? "peynir"
+                : proposal.kind === "sauce"
+                  ? "sos"
+                  : proposal.kind === "bake"
+                    ? BAKE[proposal.value]?.label
+                    : "dilim";
         const lines = [
           `Madem öyle diyorsun, ${label} olsun. Beni ikna ettin!`,
-          `Hmm, ağzım sulandı. Tamam, ${label} ekle, deneyelim.`,
+          `Hmm, ağzım sulandı. Tamam, ${label} ${proposal.kind === "removeTopping" ? "çıksın" : "olsun"}, deneyelim.`,
           `İkna kabiliyetin kuvvetliymiş, ${name} olarak kabul ediyorum.`,
           `${label} önerin hoşuma gitti, siparişimi güncelle.`,
         ];
@@ -701,11 +979,31 @@ export class AIBrain {
         `Cazip ama hayır, siparişim aynı kalsın.`,
         `Belki başka sefere, şimdi istediğim gibi olsun.`,
         `Fikrimi değiştirmek için biraz daha ikna gerek.`,
+        `Güzel fikir ama bu sefer orijinal siparişimde ısrarcıyım.`,
       ];
       return { say: this._pick(reject, history), order: null };
     }
 
-    // 2) Selamlaşma / teşekkür / sohbet
+    // 2) Sipariş hatırlatma / öneri / fiyat
+    if (/(sipariş|siparis).*(ne|nedir|hatırlat|hatirlat|tekrar)|ne\s+istemiştim|ne\s+istemiştin|neydi\s+benim\s+siparişim/.test(text)) {
+      return { say: `Ben ${name}; ${this._orderPhrase(order)} istiyorum, aklında olsun.`, order: null };
+    }
+    if (/(ne öner|ne tavsiye|önerin|tavsiyen|ne yesem)/.test(text)) {
+      const candidate = FOOD_IDS.filter((id) => !(order.toppings || []).includes(id));
+      if (candidate.length) {
+        const id = choice(candidate);
+        return {
+          say: `${TOPPING_MAP[id]?.name || id} çok yakışır, ben ${name} olarak bayılırım; ama siparişim değişmesin.`,
+          order: null,
+        };
+      }
+      return { say: `Ben ${name}, klasiklerden şaşmam; siparişim aynı kalsın.`, order: null };
+    }
+    if (/(fiyat|kaç para|kac para|hesap|ücret|ucret)/.test(text)) {
+      return { say: `Fiyatı bilmem, ben ${name}; ama güzel pizza her kuruşuna değer.`, order: null };
+    }
+
+    // 3) Selamlaşma / teşekkür / sohbet
     if (/(merhaba|selam|hey|günaydın|gunaydin|iyi akşamlar|iyi aksamlar)/.test(text)) {
       return {
         say: this._pick(
@@ -741,14 +1039,14 @@ export class AIBrain {
       };
     }
 
-    // 3) Yüz ifadesine göre doğaçlama
+    // 4) Yüz ifadesine göre doğaçlama
     const face = payload.player?.face || {};
     if (face.present && !said) {
       if (face.smile > 0.5) return { say: `Gülümsemen bana güven verdi, devam!`, order: null };
       if (face.surprise > 0.6) return { say: `Ne oldu, yoksa hamur mu kaçtı?`, order: null };
     }
 
-    // 4) Genel yaratıcı cevaplar
+    // 5) Genel yaratıcı cevaplar
     const generic = [
       `Dediklerini duydum, ben ${name}. Pizzam ne durumda?`,
       `Söylediklerin aklımda, ama benim tek derdim o sıcak dilim.`,
@@ -756,42 +1054,57 @@ export class AIBrain {
       `Anladım, peki benim siparişim ne zaman gelir?`,
       `İlginç, ama beni asıl heyecanlandıran şey peynirin kokusu.`,
       `Devam et, ben dinliyorum. Bir yandan da acıkıyorum.`,
+      `Ben ${name}; sen ne dersen de, midem pizzaya evet diyor.`,
     ];
     return { say: this._pick(generic, history), order: null };
   }
 
   _detectProposal(text, order) {
+    // Malzeme çıkarma
+    for (const t of SPEECH_TOPPINGS) {
+      if (t.remove.test(text) && (order.toppings || []).includes(t.id)) {
+        return { kind: "removeTopping", id: t.id };
+      }
+    }
     // Peynir/sos kaldırma veya ekleme
-    if (/(peynirsiz|peynir olmasın|peynir olmasin|peyniri çıkar|peyniri cikar)/.test(text) && order.cheese !== false) {
+    if (/(peynirsiz|peynir olmasın|peynir olmasin|peyniri çıkar|peyniri cikar|peynir istemiyorum)/.test(text) && order.cheese !== false) {
       return { kind: "cheese", value: false };
     }
-    if (/(sossuz|sos olmasın|sos olmasin|sossuz yap)/.test(text) && order.sauce !== false) {
+    if (/(sossuz|sos olmasın|sos olmasin|sossuz yap|sos istemiyorum)/.test(text) && order.sauce !== false) {
       return { kind: "sauce", value: false };
     }
-    if (/(peynirli|bol peynir|peynir ekle)/.test(text) && order.cheese !== true) {
+    if (/(peynirli|bol peynir|peynir ekle|mozzarella)/.test(text) && order.cheese !== true) {
       return { kind: "cheese", value: true };
     }
     if (/(soslu|sos ekle|bol sos)/.test(text) && order.sauce !== true) {
       return { kind: "sauce", value: true };
     }
     // Pişme
-    if (/(iyi pişmiş|iyi pismis|well done|çıtır olsun|citir olsun)/.test(text) && order.bake !== "well") {
+    if (/(iyi pişmiş|iyi pismis|well done|çıtır olsun|citir olsun|daha pişsin|daha pisin)/.test(text) && order.bake !== "well") {
       return { kind: "bake", value: "well" };
     }
-    if (/(az pişmiş|az pismis|hafif pişsin|hafif pisin)/.test(text) && order.bake !== "light") {
+    if (/(az pişmiş|az pismis|hafif pişsin|hafif pisin|çiğ kalsın|cig kalsin)/.test(text) && order.bake !== "light") {
       return { kind: "bake", value: "light" };
     }
-    // Dilim
-    const sliceMatch = text.match(/(\d{1,2})\s*dilim/);
+    if (/(normal pişsin|normal pisin)/.test(text) && order.bake !== "normal") {
+      return { kind: "bake", value: "normal" };
+    }
+    // Dilim (rakam veya Türkçe sayı adı)
+    const numberWords = {
+      iki: 2, üç: 3, uc: 3, dört: 4, dort: 4, beş: 5, bes: 5, altı: 6, alti: 6,
+      yedi: 7, sekiz: 8, dokuz: 9, on: 10, "on iki": 12, oniki: 12, "on altı": 16, onalti: 16,
+    };
+    const sliceMatch = text.match(/(\d{1,2}|on\s+altı|on\s+iki|altı|alti|sekiz|dokuz|yedi|beş|bes|dört|dort|üç|uc|iki|on)\s*dilim/);
     if (sliceMatch) {
-      const n = Number(sliceMatch[1]);
+      const raw = sliceMatch[1].replace(/\s+/g, " ");
+      const n = Number(raw) || numberWords[raw] || 0;
       if (Number.isFinite(n) && n >= 4 && n <= 16 && n !== order.slices) {
         return { kind: "slices", value: n };
       }
     }
     // Malzeme ekleme
     for (const t of SPEECH_TOPPINGS) {
-      if (t.re.test(text) && !(order.toppings || []).includes(t.id)) {
+      if (t.add.test(text) && !(order.toppings || []).includes(t.id)) {
         return { kind: "topping", id: t.id };
       }
     }
@@ -809,6 +1122,8 @@ export class AIBrain {
       next.slices = clamp(s, 4, 16);
     } else if (proposal.kind === "topping") {
       if (!next.toppings.includes(proposal.id) && next.toppings.length < 5) next.toppings.push(proposal.id);
+    } else if (proposal.kind === "removeTopping") {
+      next.toppings = next.toppings.filter((id) => id !== proposal.id);
     }
     return next;
   }

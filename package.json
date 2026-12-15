@@ -1,13 +1,14 @@
 {
   "name": "iyi-pizza-guzel-pizza",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Kamera (mimik + el), mikrofon ve Gemini destekli, GitHub Pages'e yayınlanabilir İyi Pizza Güzel Pizza oyunu",
+  "description": "Kamera (mimik + el), iki yönlü mikrofon sohbeti ve Gemini destekli, GitHub Pages'e yayınlanabilir İyi Pizza Güzel Pizza oyunu",
   "scripts": {
     "start": "node server.mjs",
     "start:https": "node server.mjs --https",
-    "check": "node --check server.mjs && node --check js/config.js && node --check js/utils.js && node --check js/audio.js && node --check js/voice.js && node --check js/vision.js && node --check js/ai.js && node --check js/pizza.js && node --check js/game.js && node --check js/main.js"
+    "build": "node scripts/build-site.mjs",
+    "check": "node --check server.mjs && node --check scripts/build-site.mjs && node --check js/config.js && node --check js/utils.js && node --check js/audio.js && node --check js/voice.js && node --check js/vision.js && node --check js/ai.js && node --check js/pizza.js && node --check js/game.js && node --check js/main.js"
   },
   "dependencies": {
     "express": "^5.3.0"

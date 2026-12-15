@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1a1020" />
+  <meta name="description" content="Kamera, mimik ve iki yönlü sesli sohbetle oynanan, Gemini destekli pizzacı oyunu. Müşterini dinle, ikna et, pizzayı tam kıvamında pişir." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>" />
   <title>İyi Pizza, Güzel Pizza — El • Mimik • Ses</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -38,8 +39,9 @@
         <p class="eyebrow">🍕 El • Mimik • Sesli AI</p>
         <h1>İyi Pizza<br /><span>Güzel Pizza</span></h1>
         <p class="tagline">
-          Kameranı aç, müşterini dinle, hamuru yoğur; sosu sür, malzemeleri diz,
-          tam kıvamında pişir ve dilimle. Gülümsemen bahşiş, kaş çatman sabır demek.
+          Kameranı aç, müşterinle gerçekten konuş, hamuru yoğur; sosu sür,
+          malzemeleri diz, tam kıvamında pişir ve dilimle. Gülümsemen bahşiş,
+          kaş çatman sabır demek. Doğru cümleyle müşteriyi ikna et!
         </p>
 
         <div class="start-actions">
@@ -61,7 +63,7 @@
           <div class="feature-card">
             <span class="feature-ico">🗣️</span>
             <strong>Sesli AI Müşteri</strong>
-            <small>Dinler, konuşur, tepki verir</small>
+            <small>Dinler, konuşur, ikna olur</small>
           </div>
         </div>
 
@@ -71,7 +73,8 @@
           <button id="btn-start-settings" class="chip">⚙️ Ses Ayarları</button>
         </div>
         <p class="hint-line">
-          İpucu: Kamera ve mikrofon tarayıcında çalışır; HTTPS (GitHub Pages) üzerinden aç. Sesli sohbet için Chrome/Edge önerilir.
+          İpucu: Kamera ve mikrofon için HTTPS (GitHub Pages) gerekir. Sesli sohbet için Chrome/Edge,
+          doğal müşteri sesi için Ayarlar'dan kendi Gemini anahtarını kullan.
         </p>
       </div>
     </div>
@@ -213,6 +216,10 @@
             <span>İfade</span>
             <strong id="face-status">—</strong>
           </div>
+          <div class="sensor-row">
+            <span>Şaşkınlık</span>
+            <div class="meter meter--surprise"><div id="surprise-fill"></div></div>
+          </div>
         </div>
 
         <div class="voice-block">
@@ -220,7 +227,18 @@
             <button id="btn-mic-toggle" class="btn btn--sm">🎙️ Sesli Komut</button>
             <button id="btn-tts-toggle" class="btn btn--ghost btn--sm">🔊 Müşteri Sesi</button>
           </div>
+          <div class="voice-live">
+            <div class="mic-meter" title="Mikrofon seviyesi"><div id="mic-fill"></div></div>
+            <span id="voice-engine" class="voice-engine-badge">Tarayıcı sesi</span>
+          </div>
           <div id="stt-status" class="status-line">Mikrofon kapalı</div>
+          <div id="voice-interim" class="voice-interim" aria-live="polite"></div>
+          <div class="suggest-row" id="suggest-row">
+            <button class="suggest-chip" data-suggest="Sucuğumuz çok taze, sucuklu yapalım mı?">🥓 Sucuk öner</button>
+            <button class="suggest-chip" data-suggest="Mantar da çok yakışır, mantarlı yapalım mı?">🍄 Mantar öner</button>
+            <button class="suggest-chip" data-suggest="Siparişimi tekrar eder misin?">🔁 Sipariş</button>
+            <button class="suggest-chip" data-suggest="Çok güzel görünüyor, teşekkürler!">💬 Sohbet</button>
+          </div>
           <div id="voice-log" class="voice-log" aria-live="polite"></div>
         </div>
 

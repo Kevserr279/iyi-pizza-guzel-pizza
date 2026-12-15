@@ -1,67 +1,77 @@
-# 🍕 İyi Pizza, Güzel Pizza — El • Mimik • Sesli AI
+# 🍕 İyi Pizza, Güzel Pizza — El • Mimik • İki Yönlü Ses
 
 Kameranı, mikrofonunu ve yüz ifadelerini kullanan, tarayıcıda çalışan bir pizzacı oyunu.
-**GitHub Pages'e yayınlanabilir**, sunucu gerektirmez. 10.000+ eşzamanlı kullanıcı statik CDN üzerinden sorunsuz dağıtılır.
+**GitHub Pages'te tamamen statik** çalışır; sunucu, veritabanı veya build adımı gerekmez.
+10.000+ eşzamanlı oyuncu için tasarım: statik CDN + her oyuncunun kendi Gemini anahtarı.
 
-## Ne var?
+## Öne çıkanlar
 
-- 🎥 **Kamera + mimik**: MediaPipe ile gülümseme, kaş çatma, şaşkınlık, ağız açıklığı algılanır.
-- ✋ **El jestleri**: işaret (imleç), pinch (tıklama), açık el, yumruk, 👍 başparmak, 👋 el sallama.
-- 🎙️ **Gerçek karşılıklı sesli sohbet**: Web Speech (STT + TTS). Müşteri konuşurken mikrofon otomatik susar; sen söze başlayınca müşteriyi kesebilirsin.
-- 🤖 **Dinamik AI müşteri**: Ayarlara kendi Gemini anahtarını girersen gerçek LLM çalışır. Anahtar yoksa yaratıcı bir yerel beyin devreye girer.
-- 🧠 **İkna mekaniği**: “Sucuğumuz çok taze, sucuklu yapalım mı?” dersen müşteri (kişiliğine göre) siparişini değiştirebilir. Peynir/sos/pişme/dilim değişiklikleri de desteklenir.
-- 🍕 Hamur aç → sos → peynir → malzeme → fırın → dilim → servis döngüsü; bahşiş, itibar, gün sonu yükseltmeleri.
-- 📱 PC ve mobil uyumlu, dokunmatik + fare + kamera eli.
+- 🎥 **Kamera + mimik**: MediaPipe Face Landmarker ile gülümseme, kaş çatma, şaşkınlık, ağız açıklığı ve baskın duygu algılanır. Jestler yumuşatılmış imleçle oyuna bağlanır.
+- ✋ **El jestleri**: işaret (imleç), pinch (tıkla/sürükle), açık el, yumruk, 👍 başparmak, 👋 el sallama.
+- 🎙️ **Gerçek iki yönlü sohbet**: Web Speech API ile sürekli STT; Gemini TTS ile doğal ses, yoksa tarayıcı sesi. Müşteri konuşurken mikrofon susar; sen söze girince **barge-in** ile müşteri kesilir.
+- 🤖 **Dinamik Gemini müşterisi**: Model listesi anahtardan otomatik keşfedilir (`ListModels`), uygun model seçilir ve hata durumunda yedeğe geçilir. Anahtar yoksa yaratıcı yerel beyin çalışır.
+- 🧠 **İkna mekaniği**: “Sucuğumuz çok taze, sucuklu yapalım mı?” gibi öneriler kişiliğe göre kabul/ret edilir. Malzeme ekleme-çıkarma, peynir/sos, pişme ve dilim sayısı değişir.
+- 💬 **Sohbet kısayolları**: tek dokunuşla ikna/sohbet önerileri; canlı ara transkript ve mikrofon seviyesi.
+- 🍕 Hamur aç → sos → peynir → malzeme → fırın → dilim → servis; bahşiş, itibar, gün sonu yükseltmeleri.
+- 📱 PC ve mobil uyumlu; dokunmatik, fare ve kamera eli birlikte çalışır.
 
 ## GitHub Pages'e yayınlama
 
-1. Bu projeyi bir GitHub deposuna gönder (`main` dalı).
-2. Depo → **Settings → Pages → Build and deployment → Source: Deploy from a branch** seç.
-3. Branch: **main**, klasör: **/(root)** → **Save**.
-4. Birkaç dakika sonra siten `https://KULLANICI-ADIN.github.io/DEPO-ADIN/` adresinde hazır olur.
+Depo **Settings → Pages → Build and deployment → Source: Deploy from a branch**
+ve **Branch: main / (root)** olmalıdır. `main` dalına her push'ta site otomatik yayınlanır.
 
-> ⚠️ Yalnızca commit ettiğin dosyalar yayınlanır. `.env` ve `node_modules` `.gitignore` içinde olduğu için yüklenmez; `.env` dosyanı asla commit etme.
+Yayın adresi: `https://KULLANICI-ADIN.github.io/DEPO-ADIN/`
 
-## Gemini anahtarı (isteğe bağlı)
+Statik siteyi yerelde üretmek istersen:
 
-Gerçek, yaratıcı diyalog için:
+```bash
+npm run build      # _site/ klasörünü üretir
+```
 
-1. [Google AI Studio](https://aistudio.google.com/app/apikey) üzerinden ücretsiz bir Gemini API anahtarı al.
-2. Oyunu aç → **Ayarlar (⚙️) → Müşteri AI → Gemini API anahtarı** alanına yapıştır → Kaydet.
-3. Anahtar yalnızca tarayıcının `localStorage`'ında saklanır ve doğrudan Google'a gönderilir; sunucumuza veya GitHub'a gitmez.
+> `.env`, `node_modules` ve `_site` `.gitignore` içindedir. API anahtarını asla repoya koyma.
 
-**Ölçek notu:** Her kullanıcı kendi anahtarını kullandığı için 10.000 eşzamanlı oyuncu birbirinin kotasını etkilemez. Ortak tek bir anahtar paylaşırsan Google'ın dakikalık/günlük limitleri devreye girer. İstersen **Ayarlar → Proxy adresi** alanına bir Cloudflare Worker adresi girerek anahtarı sunucuda saklayabilirsin.
+## Gemini anahtarı (isteğe bağlı, önerilir)
+
+1. [Google AI Studio](https://aistudio.google.com/app/apikey) üzerinden ücretsiz bir anahtar al.
+2. Oyunda **⚙️ Ayarlar → Müşteri AI** alanına yapıştır, model olarak **Otomatik** seç ve kaydet.
+3. Anahtar yalnızca tarayıcının `localStorage`'ında tutulur ve doğrudan Google'a gider.
+
+**Ölçek:** Her oyuncu kendi anahtarını kullandığı için kotalar birbirini etkilemez. Ortak anahtar kullanacaksan
+**Ayarlar → Proxy adresi** ile bir Cloudflare Worker vb. proxy tanımla; anahtar sunucuda kalsın.
 
 ## Yerel geliştirme
 
 ```bash
 npm install
-npm start
-# http://localhost:8000
+npm start            # http://localhost:8000
+npm run start:https  # HTTPS ile (self-signed sertifika)
+npm run check        # tüm JS dosyalarında sözdizimi kontrolü
 ```
 
-Kamera/mikrofon `localhost` veya HTTPS'te çalışır. Sesli tanıma için Chrome/Edge gerekir (Web Speech API).
+Kamera ve mikrofon `localhost` veya HTTPS gerektirir. STT için Chrome/Edge önerilir.
 
 ## Kontroller
 
 - **Fare/dokunma**: malzeme seç, pizzaya sür/yerleştir, dilimlemek için kaydır.
-- **Boşluk**: birincil aksiyon (hamur aç / fırına ver / çıkar).
-- **Z**: geri al, **R**: sıfırla, **C**: kamera, **V**: mikrofon, **M**: müşteri sesi.
-- **Kamera eli**: işaret parmağı = imleç, başparmak+işaret pinch = tıkla, 👍 = onay, 👋 = siparişi tekrar et.
+- **Boşluk**: birincil aksiyon, **Z**: geri al, **R**: sıfırla.
+- **C**: kamera, **V**: mikrofon, **M**: müşteri sesi.
+- **Kamera eli**: işaret parmağı = imleç, pinch = tıkla, 👍 = onay, 👋 = siparişi tekrar et.
 
 ## Dosya yapısı
 
 ```
-index.html          # Arayüz
-css/style.css       # Tema
-js/main.js          # Giriş noktası
-js/game.js          # Oyun döngüsü, ekonomi, UI
-js/pizza.js         # Canvas pizza tezgâhı
-js/vision.js        # MediaPipe yüz + el
-js/voice.js         # TTS / STT
-js/ai.js            # Gemini (BYOK) + yerel beyin
-js/config.js        # Veri katalogları
-server.mjs          # (İsteğe bağlı) yerel sunucu
+index.html                 # Arayüz
+css/style.css              # Tema
+js/main.js                 # Giriş noktası
+js/game.js                 # Oyun döngüsü, ekonomi, UI
+js/pizza.js                # Canvas pizza tezgâhı
+js/vision.js               # MediaPipe yüz + el
+js/voice.js                # STT, Gemini/browser TTS, barge-in
+js/ai.js                   # Gemini (BYOK), model keşfi, yerel beyin
+js/config.js               # Veri katalogları
+scripts/build-site.mjs     # Statik GitHub Pages derlemesi
+.github/workflows/pages.yml
+server.mjs                 # (İsteğe bağlı) yerel sunucu/proxy
 ```
 
 ## Lisans

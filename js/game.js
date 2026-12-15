@@ -5,10 +5,13 @@ import {
   CUSTOMER_NAMES,
   FOOD_TOPPINGS,
   GAME,
+  GEMINI_VOICES,
   MOOD_INFO,
   PERSONALITIES,
+  PERSONALITY_GEMINI_VOICE,
   TOPPINGS,
   TOPPING_MAP,
+  TTS_ENGINES,
   UPGRADES,
 } from "./config.js";
 import {
@@ -33,8 +36,11 @@ const DEFAULT_SETTINGS = {
   tts: true,
   sfx: true,
   voiceURI: "",
+  ttsEngine: "auto",
+  geminiVoice: "auto",
+  bargeIn: true,
   geminiKey: "",
-  aiModel: "gemini-3.5-flash-lite",
+  aiModel: "auto",
   aiProxy: "",
 };
 
@@ -68,6 +74,9 @@ export class Game {
       tts: savedSettings.tts !== false,
       sfx: savedSettings.sfx !== false,
       voiceURI: savedSettings.voiceURI || DEFAULT_SETTINGS.voiceURI,
+      ttsEngine: savedSettings.ttsEngine || DEFAULT_SETTINGS.ttsEngine,
+      geminiVoice: savedSettings.geminiVoice || DEFAULT_SETTINGS.geminiVoice,
+      bargeIn: savedSettings.bargeIn !== false,
       geminiKey: savedSettings.geminiKey || "",
       aiModel: savedSettings.aiModel || DEFAULT_SETTINGS.aiModel,
       aiProxy: savedSettings.aiProxy || "",
@@ -168,7 +177,12 @@ export class Game {
       gestureStatus: $("gesture-status"),
       faceStatus: $("face-status"),
       smileFill: $("smile-fill"),
+      surpriseFill: $("surprise-fill"),
       sttStatus: $("stt-status"),
+      voiceInterim: $("voice-interim"),
+      voiceEngine: $("voice-engine"),
+      micFill: $("mic-fill"),
+      suggestRow: $("suggest-row"),
       voiceLog: $("voice-log"),
       btnCam: $("btn-cam-toggle"),
       btnCamHud: $("btn-hud-camera"),
@@ -209,21 +223,35 @@ export class Game {
         } else if (state === "stt-off") {
           this.dom.sttStatus.textContent = "Mikrofon kapalı";
           this.dom.sttStatus.classList.remove("is-listening");
+          if (this.dom.voiceInterim) this.dom.voiceInterim.textContent = "";
           this._updateMicUI();
         } else if (state === "stt-error" || state === "stt-unsupported" || state === "tts-unsupported") {
           this.dom.sttStatus.textContent = detail;
           this.dom.sttStatus.classList.remove("is-listening");
+          if (this.dom.voiceInterim) this.dom.voiceInterim.textContent = "";
           this._toast(detail, "error");
           this._updateMicUI();
+        } else if (state === "tts-fallback") {
+          this._voiceLog("system", detail);
+          this._updateVoiceEngineUI();
+          this._updateTtsButton();
         } else if (state === "ai-error") {
           this._toast(detail, "error");
         }
       },
       onCommand: (cmd, text) => this._handleVoiceCommand(cmd, text),
       onInterim: (text) => {
-        this.dom.sttStatus.textContent = `🎙️ “${text}”`;
+        if (this.dom.voiceInterim) this.dom.voiceInterim.textContent = text ? `“${text}”` : "";
+        this.dom.sttStatus.textContent = text ? "🎙️ Dinliyorum..." : this.voice.sttActive ? "🎙️ Dinliyorum..." : "Mikrofon kapalı";
+      },
+      onBargeIn: () => {
+        this._toast("🎙️ Sözünü kestin — müşteri seni dinliyor.", "info");
+      },
+      onLevel: (level) => {
+        if (this.dom.micFill) this.dom.micFill.style.width = `${Math.round(clamp(level, 0, 1) * 100)}%`;
       },
     });
+    this._updateVoiceEngineUI();
   }
 
   _initVision() {
@@ -250,6 +278,11 @@ export class Game {
     this.dom.btnMic.addEventListener("click", () => this.toggleMic());
     this.dom.btnMicHud.addEventListener("click", () => this.toggleMic());
     this.dom.btnTts.addEventListener("click", () => this.toggleTTS());
+    this.dom.suggestRow?.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-suggest]");
+      if (!chip) return;
+      this._useSuggestion(chip.dataset.suggest || "");
+    });
 
     this.dom.actionPrimary.addEventListener("click", () => this.triggerPrimaryAction());
     this.dom.autoCut.addEventListener("click", () => this.autoCut());
@@ -283,6 +316,20 @@ export class Game {
     this.dayStats = { earned: 0, starsSum: 0 };
     this.beginDay(this.day);
     this._toast("Vardiya başladı! Müşteriyi dinle.", "info");
+    this._maybeAutoMic();
+  }
+
+  async _maybeAutoMic() {
+    try {
+      if (this.voice.sttEnabled || !VoiceSystem.sttSupported()) return;
+      const perm = await navigator.permissions?.query?.({ name: "microphone" });
+      if (perm?.state === "granted") {
+        this.voice.startSTT();
+        this._updateMicUI();
+      }
+    } catch {
+      /* izin API'si yoksa kullanıcı düğmeyi kullanır */
+    }
   }
 
   beginDay(day) {
@@ -371,9 +418,11 @@ export class Game {
       orderText: "",
       orderPending: false,
       aiHistory: [],
+      dialog: [],
       voice: {
         pitch: clamp(pit.pitch + rand(-0.05, 0.05), 0.5, 1.6),
         rate: clamp(pit.rate + rand(-0.04, 0.04), 0.7, 1.3),
+        geminiVoice: PERSONALITY_GEMINI_VOICE[personality.id] || "Kore",
       },
     };
   }
@@ -458,6 +507,7 @@ export class Game {
         customersPerDay: this.customersPerDay,
       },
       history: (c.aiHistory || []).slice(-5),
+      dialog: (c.dialog || []).slice(-10),
     };
   }
 
@@ -467,6 +517,11 @@ export class Game {
     const token = this.customerToken;
     const payload = this._aiPayload(kind, extra);
     if (!payload) return null;
+    const said = String(payload.player?.said || "").trim();
+    if (said) {
+      c.dialog.push({ role: "user", text: said });
+      if (c.dialog.length > 12) c.dialog.splice(0, c.dialog.length - 12);
+    }
     this._aiInFlight++;
     try {
       const res = await this.voice.chat(payload);
@@ -479,6 +534,9 @@ export class Game {
       if (!line) return null;
       c.aiHistory.push(line);
       if (c.aiHistory.length > 8) c.aiHistory.shift();
+      c.dialog.push({ role: "model", text: line });
+      if (c.dialog.length > 12) c.dialog.splice(0, c.dialog.length - 12);
+      this._updateAIBadge();
       return line;
     } finally {
       this._aiInFlight = Math.max(0, this._aiInFlight - 1);
@@ -920,8 +978,8 @@ export class Game {
     let points = 0;
     let max = 100;
 
-    const sauceOk = o.sauce === m.sauce.length > 0;
-    if (o.sauce ? m.sauce.length > 0 : m.sauce.length === 0) points += 10;
+    const sauceOk = o.sauce ? m.sauce.length > 0 : m.sauce.length === 0;
+    if (sauceOk) points += 10;
 
     const cheeseOk = o.cheese ? m.cheese.length > 0 : m.cheese.length === 0;
     if (cheeseOk) points += 10;
@@ -1282,7 +1340,24 @@ export class Game {
             ${voiceOptions}
           </select>
         </label>
-        <p class="settings-note">Türkçe ses yoksa tarayıcı varsayılan sesi kullanılır. Chrome/Edge önerilir.</p>
+        <label class="field-row">
+          <span>Ses motoru</span>
+          <select id="set-tts-engine">
+            ${TTS_ENGINES.map((e) => `<option value="${e.id}" ${this.settings.ttsEngine === e.id ? "selected" : ""}>${esc(e.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label class="field-row">
+          <span>Gemini ses tonu</span>
+          <select id="set-gemini-voice">
+            <option value="auto" ${this.settings.geminiVoice === "auto" ? "selected" : ""}>Otomatik (kişiliğe göre)</option>
+            ${GEMINI_VOICES.map((v) => `<option value="${v.id}" ${this.settings.geminiVoice === v.id ? "selected" : ""}>${esc(v.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label class="switch-row">
+          <span>Oyuncu söze girince müşteriyi sustur (barge-in)</span>
+          <input type="checkbox" id="set-barge-in" ${this.settings.bargeIn !== false ? "checked" : ""} />
+        </label>
+        <p class="settings-note">Gemini anahtarı varsa doğal ses üretilir; olmazsa tarayıcı sesi kullanılır. Türkçe ses yoksa tarayıcı varsayılan sesi devreye girer. Chrome/Edge önerilir.</p>
       </div>
 
       <div class="settings-group">
@@ -1299,8 +1374,10 @@ export class Game {
         <label class="field-row">
           <span>Model</span>
           <select id="set-ai-model">
-            <option value="gemini-3.5-flash-lite" ${this.settings.aiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>Gemini 3.5 Flash Lite (önerilen · hızlı)</option>
+            <option value="auto" ${this.settings.aiModel === "auto" ? "selected" : ""}>Otomatik (anahtarındaki en iyi model)</option>
+            <option value="gemini-3.5-flash-lite" ${this.settings.aiModel === "gemini-3.5-flash-lite" ? "selected" : ""}>Gemini 3.5 Flash Lite</option>
             <option value="gemini-3.1-flash-lite" ${this.settings.aiModel === "gemini-3.1-flash-lite" ? "selected" : ""}>Gemini 3.1 Flash Lite</option>
+            <option value="gemini-2.5-flash-lite" ${this.settings.aiModel === "gemini-2.5-flash-lite" ? "selected" : ""}>Gemini 2.5 Flash Lite</option>
             <option value="gemini-3.5-flash" ${this.settings.aiModel === "gemini-3.5-flash" ? "selected" : ""}>Gemini 3.5 Flash (daha güçlü)</option>
           </select>
         </label>
@@ -1337,6 +1414,9 @@ export class Game {
       tts: $("set-tts").checked,
       sfx: $("set-sfx").checked,
       voiceURI: $("set-voice").value,
+      ttsEngine: $("set-tts-engine").value,
+      geminiVoice: $("set-gemini-voice").value,
+      bargeIn: $("set-barge-in").checked,
       geminiKey: $("set-gemini-key").value.trim(),
       aiModel: $("set-ai-model").value,
       aiProxy: $("set-ai-proxy").value.trim(),
@@ -1345,15 +1425,23 @@ export class Game {
 
   _saveSettings() {
     const next = this._readSettingsForm();
+    const discoveryChanged =
+      next.geminiKey !== this.settings.geminiKey ||
+      next.aiProxy !== this.settings.aiProxy ||
+      next.aiModel !== this.settings.aiModel;
     this.settings = { ...this.settings, ...next };
     this.voice.settings = this.settings;
     this.voice.refreshVoice();
+    this.voice.resetTtsFallback();
     this.ai.settings = this.settings;
+    if (discoveryChanged) this.ai.resetDiscovery();
     this.sfx.setMuted(this.settings.sfx === false);
     if (!this.settings.tts) this.voice.stopSpeaking();
     saveJSON(GAME.settingsKey, this.settings);
     this._updateTtsButton();
     this._updateAIBadge();
+    this._updateVoiceEngineUI();
+    if (this.ai.hasKey) this.ai.listModels({ force: true }).catch(() => {});
     this._toast("Ayarlar kaydedildi.", "success");
     this.closeModal();
   }
@@ -1374,11 +1462,14 @@ export class Game {
     const probe = new AIBrain({ settings: { ...this.settings, geminiKey: key, aiModel: model, aiProxy: proxy } });
     const res = await probe.ping();
     if (!el) return;
-    if (res.ok) {
+    const remote = res.mode === "gemini" || res.mode === "proxy";
+    if (res.ok && remote) {
       el.textContent = `✓ Hazır: ${probe.modeLabel}${probe.model ? ` · ${probe.model}` : ""}`;
       el.classList.add("is-good");
     } else {
-      el.textContent = `✕ Bağlanamadı: ${String(res.reason || "bilinmeyen hata").slice(0, 90)}`;
+      const reason = remote ? res.reason : probe.lastError || "Gemini'ye ulaşılamadı; yerel beyin devrede.";
+      el.textContent = `✕ Bağlanamadı: ${String(reason || "bilinmeyen hata").slice(0, 110)}`;
+      el.classList.remove("is-good");
     }
   }
 
@@ -1389,14 +1480,26 @@ export class Game {
     el.textContent = online ? (this.settings.aiProxy ? "AI · Proxy" : "AI · Gemini") : "AI · Yerel";
     el.classList.toggle("is-online", online);
     el.title = online
-      ? `${this.ai.modeLabel} — ${this.settings.aiModel}`
+      ? `${this.ai.modeLabel} — model: ${this.ai.activeModel || this.settings.aiModel} — ses: ${this.voice.ttsEngineLabel}`
       : "Anahtar yok; dahili yaratıcı beyin çalışıyor. Ayarlardan Gemini anahtarı ekleyebilirsin.";
+  }
+
+  _updateVoiceEngineUI() {
+    const el = this.dom.voiceEngine;
+    if (!el) return;
+    const label = this.voice.ttsEngineLabel;
+    el.textContent = label;
+    el.classList.toggle("is-gemini", this.voice.ttsEngineMode === "gemini");
   }
 
   _updateTtsButton() {
     const on = this.settings.tts !== false;
-    this.dom.btnTts.textContent = on ? "🔊 Müşteri Sesi" : "🔇 Müşteri Sesi";
+    const natural = on && this.voice.ttsEngineMode === "gemini";
+    this.dom.btnTts.textContent = on ? (natural ? "🔊 Doğal Ses" : "🔊 Müşteri Sesi") : "🔇 Müşteri Sesi";
     this.dom.btnTts.classList.toggle("is-off", !on);
+    this.dom.btnTts.title = on
+      ? `Ses motoru: ${this.voice.ttsEngineLabel}`
+      : "Müşteri sesi kapalı";
   }
 
   toggleTTS() {
@@ -1423,10 +1526,12 @@ export class Game {
     const ok = await this.vision.enable();
     this._updateCamUI();
     if (!ok) {
-      this._toast(
-        "Kamera açılamadı. Tarayıcı izinlerini ve HTTPS bağlantısını kontrol et. " + (this.vision.error?.message || ""),
-        "error"
-      );
+      if (this.vision.error) {
+        this._toast(
+          "Kamera açılamadı. Tarayıcı izinlerini ve HTTPS bağlantısını kontrol et. " + (this.vision.error?.message || ""),
+          "error"
+        );
+      }
     } else {
       this._toast("Kamera açık! Elini ve yüzünü göster.", "success");
     }
@@ -1459,6 +1564,9 @@ export class Game {
       this.dom.camBadge.classList.add("hidden");
       this.dom.handStatus.textContent = "—";
       this.dom.gestureStatus.textContent = "—";
+      this.dom.faceStatus.textContent = "—";
+      this.dom.smileFill.style.width = "0%";
+      this.dom.surpriseFill.style.width = "0%";
       this._updateCamUI();
     } else if (state === "error") {
       this.dom.btnCam.textContent = "Kamerayı Aç";
@@ -1467,6 +1575,9 @@ export class Game {
       this.dom.camBadge.classList.add("hidden");
       this.dom.handStatus.textContent = "—";
       this.dom.gestureStatus.textContent = "—";
+      this.dom.faceStatus.textContent = "—";
+      this.dom.smileFill.style.width = "0%";
+      this.dom.surpriseFill.style.width = "0%";
       this._updateCamUI();
       if (detail) console.warn("Camera:", detail);
     }
@@ -1486,6 +1597,7 @@ export class Game {
     this.dom.btnMic.textContent = on ? "🎙️ Dinleniyor" : "🎙️ Sesli Komut";
     this.dom.btnMic.classList.toggle("is-active", on);
     this.dom.btnMicHud.classList.toggle("is-active", on);
+    this._updateVoiceEngineUI();
   }
 
   _onHand(hand) {
@@ -1493,14 +1605,14 @@ export class Game {
     this.dom.handStatus.textContent = hand.present ? (hand.pinch ? "Pinch ✊" : "Algılandı") : "—";
     this.dom.gestureStatus.textContent = hand.present ? GESTURE_LABELS[hand.gesture] || "—" : "—";
 
-    const active = this.vision.running && this.phase === "play" && this.customer;
+    const modalOpen = Boolean(this.dom.modalRoot.querySelector(".modal"));
+    const active = this.vision.running && this.phase === "play" && this.customer && !modalOpen;
     if (!active || !hand.present) {
       if (this._prevPinch) {
         this.pizza.endAt();
         this._prevPinch = false;
       }
-      if (!this.vision.running) this.pizza.handCursor = null;
-      if (!hand.present) this.pizza.handCursor = null;
+      this.pizza.handCursor = null;
       return;
     }
 
@@ -1536,12 +1648,21 @@ export class Game {
     this.face = face;
     if (!face.present) {
       if (this.dom.faceStatus) this.dom.faceStatus.textContent = "—";
+      this.dom.smileFill.style.width = "0%";
+      if (this.dom.surpriseFill) this.dom.surpriseFill.style.width = "0%";
       return;
     }
     // Anında görsel geri bildirim
     this.dom.smileFill.style.width = `${Math.round(face.smile * 100)}%`;
+    if (this.dom.surpriseFill) this.dom.surpriseFill.style.width = `${Math.round((face.surprise || 0) * 100)}%`;
     if (this.dom.faceStatus) {
-      const map = { happy: "😄 Mutlu", surprised: "😮 Şaşkın", angry: "😠 Gergin", neutral: "😐 Sakin" };
+      const map = {
+        happy: "😄 Mutlu",
+        surprised: "😮 Şaşkın",
+        angry: "😠 Gergin",
+        sad: "🙁 Üzgün",
+        neutral: "😐 Sakin",
+      };
       this.dom.faceStatus.textContent = map[face.emotion] || "—";
     }
   }
@@ -1549,13 +1670,13 @@ export class Game {
   /* ===================== SES KOMUTLARI ===================== */
 
   _handleVoiceCommand(cmd, text) {
+    if (this.dom.voiceInterim) this.dom.voiceInterim.textContent = "";
     this._voiceLog("you", text);
     this._lastSaid = text;
     this._lastSaidAt = performance.now();
     this._lastCmd = cmd || null;
 
     if (!cmd) {
-      this._toast(`“${text}” komut olarak tanınmadı; müşteri yine de duydu.`, "info");
       this._aiPlayerReply(text, null);
       return;
     }
@@ -1623,6 +1744,13 @@ export class Game {
     if (reply) this._aiPlayerReply(text, cmd);
   }
 
+  _useSuggestion(text) {
+    if (this.phase !== "play" || !this.customer || !text) return;
+    this.sfx.click();
+    if (this.voice.speaking) this.voice.stopSpeaking("suggest");
+    this._handleVoiceCommand(null, text);
+  }
+
   _aiPlayerReply(text, cmd) {
     if (this.phase !== "play" || !this.customer || this.customer.orderPending) return;
     const now = performance.now();
@@ -1634,6 +1762,8 @@ export class Game {
   _onKeyDown(e) {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
     const key = e.key.toLowerCase();
+    const modalOpen = Boolean(this.dom.modalRoot.querySelector(".modal"));
+    if (modalOpen && key !== "escape") return;
     if (key === " " && this.phase === "play") {
       e.preventDefault();
       this.triggerPrimaryAction();

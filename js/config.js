@@ -2,7 +2,7 @@
 
 export const GAME = {
   title: "İyi Pizza, Güzel Pizza",
-  version: "1.0.0",
+  version: "2.0.0",
   saveKey: "iyi-pizza-guzel-pizza.save.v1",
   settingsKey: "iyi-pizza-guzel-pizza.settings.v1",
   customersPerDay: 5,
@@ -40,6 +40,50 @@ export const TOPPINGS = [
 
 export const TOPPING_MAP = Object.fromEntries(TOPPINGS.map((t) => [t.id, t]));
 export const FOOD_TOPPINGS = TOPPINGS.filter((t) => t.kind === "topping");
+
+// AI ve sesli önerilerde kullanılan sıfatlar.
+export const TOPPING_ADJ = {
+  sauce: "soslu",
+  cheese: "peynirli",
+  pepperoni: "pepperonili",
+  mushroom: "mantarlı",
+  olive: "zeytinli",
+  onion: "soğanlı",
+  pepper: "biberli",
+  basil: "fesleğenli",
+  pineapple: "ananaslı",
+  sausage: "sosisli",
+  sucuk: "sucuklu",
+  tomato: "domatesli",
+  jalapeno: "jalapeñolu",
+};
+
+// Gemini doğal ses (TTS) sesleri. "auto" seçilirse müşteri kişiliğine göre atanır.
+export const GEMINI_VOICES = [
+  { id: "Kore", label: "Kore — sıcak, olgun" },
+  { id: "Aoede", label: "Aoede — yumuşak, neşeli" },
+  { id: "Leda", label: "Leda — genç, canlı" },
+  { id: "Zephyr", label: "Zephyr — parlak, enerjik" },
+  { id: "Puck", label: "Puck — oyuncu, hareketli" },
+  { id: "Fenrir", label: "Fenrir — güçlü, aceleci" },
+  { id: "Charon", label: "Charon — derin, sakin" },
+  { id: "Orus", label: "Orus — kendinden emin" },
+  { id: "Pulcherrima", label: "Pulcherrima — ifadeli, dramatik" },
+];
+
+export const PERSONALITY_GEMINI_VOICE = {
+  polite: "Aoede",
+  hangry: "Fenrir",
+  foodie: "Charon",
+  chill: "Kore",
+  kid: "Leda",
+};
+
+export const TTS_ENGINES = [
+  { id: "auto", label: "Otomatik (Gemini varsa doğal ses)" },
+  { id: "gemini", label: "Gemini doğal ses" },
+  { id: "browser", label: "Tarayıcı sesi" },
+];
 
 export const CUSTOMER_AVATARS = [
   "🧑‍🦰", "👩", "🧔", "👩‍🦱", "👨‍🦳", "🧕", "👱‍♀️", "👨‍🦰",

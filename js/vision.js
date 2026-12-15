@@ -1,5 +1,8 @@
 // MediaPipe Tasks Vision ile el ve yüz(mimik) algılama.
 // CDN'den yüklenir; internet yoksa kamera özelliği nazikçe devre dışı kalır.
+//
+// v2: yüz ifadeleri (gülümseme, kaş çatma, şaşkınlık, ağız açıklığı, duygu),
+// yumuşatılmış el imleci ve daha verimli algılama döngüsü.
 
 const VISION_VERSION = "0.10.14";
 const CDN_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}`;
@@ -18,6 +21,21 @@ const HAND_CONNECTIONS = [
 ];
 
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+const emptyHand = () => ({ present: false, x: 0.5, y: 0.5, pinch: false, gesture: "none" });
+const emptyFace = () => ({
+  present: false,
+  smile: 0,
+  frown: 0,
+  mouthOpen: 0,
+  surprise: 0,
+  browUp: 0,
+  eyeWide: 0,
+  emotion: "neutral",
+  confidence: 0,
+});
 
 export class VisionManager {
   constructor({ video, overlay, onHand, onFace, onStatus }) {
@@ -32,20 +50,26 @@ export class VisionManager {
     this.starting = false;
     this.error = null;
     this.stream = null;
+    this._generation = 0;
 
     this.handLandmarker = null;
     this.faceLandmarker = null;
+    this._modelsPromise = null;
 
-    this.hand = { present: false, x: 0.5, y: 0.5, pinch: false, gesture: "none" };
-    this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0, surprise: 0, browUp: 0, eyeWide: 0, emotion: "neutral" };
+    this.hand = emptyHand();
+    this.face = emptyFace();
 
     this._lastDetect = 0;
+    this._lastFace = 0;
     this._raf = null;
     this._lastVideoTime = -1;
     this._palmHistory = [];
-    this._lastSmile = 0;
-    this._lastFrown = 0;
-    this._lastSurprise = 0;
+    this._cursorX = 0.5;
+    this._cursorY = 0.5;
+    this._smooth = { smile: 0, frown: 0, surprise: 0, mouthOpen: 0, browUp: 0, eyeWide: 0 };
+    this._emotion = "neutral";
+    this._emotionCandidate = "neutral";
+    this._emotionStreak = 0;
   }
 
   get enabled() {
@@ -58,6 +82,7 @@ export class VisionManager {
 
   async enable() {
     if (this.running || this.starting) return this.running;
+    const gen = ++this._generation;
     this.starting = true;
     this.error = null;
     this.setStatus("loading");
@@ -66,19 +91,31 @@ export class VisionManager {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error("Bu tarayıcı kamera erişimini desteklemiyor.");
       }
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
+      if (gen !== this._generation) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
+      this.stream = stream;
       this.video.srcObject = this.stream;
       await this.video.play().catch(() => {});
       await this._loadModels();
+      if (gen !== this._generation) {
+        stream.getTracks().forEach((t) => t.stop());
+        if (this.stream === stream) this.stream = null;
+        if (this.video.srcObject === stream) this.video.srcObject = null;
+        return false;
+      }
       this.running = true;
       this.starting = false;
       this.setStatus("on");
       this._loop();
       return true;
     } catch (err) {
+      if (gen !== this._generation) return false;
       this.starting = false;
       this.error = err;
       this.setStatus("error", err?.message || String(err));
@@ -87,33 +124,62 @@ export class VisionManager {
     }
   }
 
-  async _loadModels() {
+  _loadModels() {
+    if (!this._modelsPromise) {
+      this._modelsPromise = this._doLoadModels().finally(() => {
+        this._modelsPromise = null;
+      });
+    }
+    return this._modelsPromise;
+  }
+
+  async _doLoadModels() {
     const { FilesetResolver, HandLandmarker, FaceLandmarker } = await import(
       `${CDN_BASE}/vision_bundle.mjs`
     );
     const fileset = await FilesetResolver.forVisionTasks(`${CDN_BASE}/wasm`);
+    const jobs = [];
 
     if (!this.handLandmarker) {
-      this.handLandmarker = await this._createWithFallback((delegate) =>
-        HandLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: HAND_MODEL, delegate },
-          numHands: 1,
-          runningMode: "VIDEO",
-          minHandDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
+      jobs.push(
+        this._createWithFallback((delegate) =>
+          HandLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: HAND_MODEL, delegate },
+            numHands: 1,
+            runningMode: "VIDEO",
+            minHandDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          })
+        ).then((instance) => {
+          this.handLandmarker = instance;
         })
       );
     }
     if (!this.faceLandmarker) {
-      this.faceLandmarker = await this._createWithFallback((delegate) =>
-        FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: FACE_MODEL, delegate },
-          numFaces: 1,
-          runningMode: "VIDEO",
-          outputFaceBlendshapes: true,
-          outputFacialTransformationMatrixes: false,
+      jobs.push(
+        this._createWithFallback((delegate) =>
+          FaceLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: FACE_MODEL, delegate },
+            numFaces: 1,
+            runningMode: "VIDEO",
+            outputFaceBlendshapes: true,
+            outputFacialTransformationMatrixes: false,
+            minFaceDetectionConfidence: 0.5,
+            minFacePresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          })
+        ).then((instance) => {
+          this.faceLandmarker = instance;
         })
       );
+    }
+    const results = await Promise.allSettled(jobs);
+    if (!this.handLandmarker && !this.faceLandmarker) {
+      const first = results.find((r) => r.status === "rejected");
+      throw first?.reason || new Error("Görüntü modelleri yüklenemedi.");
+    }
+    if (results.some((r) => r.status === "rejected")) {
+      console.warn("Bazı görüntü modelleri yüklenemedi; diğerleriyle devam ediliyor.");
     }
   }
 
@@ -126,6 +192,7 @@ export class VisionManager {
   }
 
   disable() {
+    this._generation++;
     this.running = false;
     this.starting = false;
     if (this._raf) cancelAnimationFrame(this._raf);
@@ -135,8 +202,14 @@ export class VisionManager {
       this.stream = null;
     }
     if (this.video) this.video.srcObject = null;
-    this.hand = { present: false, x: 0.5, y: 0.5, pinch: false, gesture: "none" };
-    this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0, surprise: 0, browUp: 0, eyeWide: 0, emotion: "neutral" };
+    this.hand = emptyHand();
+    this.face = emptyFace();
+    this._cursorX = 0.5;
+    this._cursorY = 0.5;
+    this._palmHistory = [];
+    this._smooth = { smile: 0, frown: 0, surprise: 0, mouthOpen: 0, browUp: 0, eyeWide: 0 };
+    this._emotion = "neutral";
+    this._emotionStreak = 0;
     this.onHand(this.hand);
     this.onFace(this.face);
     if (this.octx) this.octx.clearRect(0, 0, this.overlay.width, this.overlay.height);
@@ -154,16 +227,22 @@ export class VisionManager {
   _loop() {
     if (!this.running) return;
     this._raf = requestAnimationFrame(() => this._loop());
+    if (document.hidden) return;
     const now = performance.now();
-    if (now - this._lastDetect < 45) return; // ~22 fps yeterli
     if (!this.video || this.video.readyState < 2) return;
-    if (this.video.currentTime === this._lastVideoTime) return;
-    this._lastDetect = now;
-    this._lastVideoTime = this.video.currentTime;
 
     try {
-      if (this.handLandmarker) this._detectHand(now);
-      if (this.faceLandmarker) this._detectFace(now);
+      if (this.handLandmarker && now - this._lastDetect >= 45) {
+        this._lastDetect = now;
+        if (this.video.currentTime !== this._lastVideoTime) {
+          this._lastVideoTime = this.video.currentTime;
+          this._detectHand(now);
+        }
+      }
+      if (this.faceLandmarker && now - this._lastFace >= 66) {
+        this._lastFace = now;
+        this._detectFace(now);
+      }
       this._drawOverlay();
     } catch (err) {
       // Tek karelik hata tüm döngüyü durdurmasın.
@@ -176,7 +255,7 @@ export class VisionManager {
     const lm = res?.landmarks?.[0];
     if (!lm) {
       if (this.hand.present) {
-        this.hand = { present: false, x: 0.5, y: 0.5, pinch: false, gesture: "none" };
+        this.hand = emptyHand();
         this.onHand(this.hand);
       }
       this._palmHistory = [];
@@ -193,8 +272,10 @@ export class VisionManager {
     const pinch = pinchDist < 0.62;
 
     const extended = this._extendedFingers(lm, wrist);
-    const thumbUp = extended.thumb && !extended.index && !extended.middle && !extended.ring && !extended.pinky
-      && thumbTip.y < wrist.y - handScale * 0.4;
+    const thumbUp =
+      extended.thumb && !extended.index && !extended.middle && !extended.ring && !extended.pinky
+        ? thumbTip.y < wrist.y - handScale * 0.4
+        : false;
 
     const openCount = [extended.index, extended.middle, extended.ring, extended.pinky].filter(Boolean).length;
 
@@ -218,10 +299,16 @@ export class VisionManager {
     else if (openCount === 0) gesture = "fist";
     else if (extended.index) gesture = "point";
 
+    // İmleci yumuşat: işaret parmağı titremesin.
+    this._cursorX = lerp(this._cursorX, xMirrored, 0.58);
+    this._cursorY = lerp(this._cursorY, indexTip.y, 0.58);
+
     this.hand = {
       present: true,
-      x: xMirrored,
-      y: indexTip.y,
+      x: this._cursorX,
+      y: this._cursorY,
+      rawX: xMirrored,
+      rawY: indexTip.y,
       pinch,
       gesture,
       landmarks: lm,
@@ -248,10 +335,8 @@ export class VisionManager {
     const lm = res?.faceLandmarks?.[0];
 
     if (!shapes) {
-      this.face = { present: false, smile: 0, frown: 0, mouthOpen: 0, surprise: 0, browUp: 0, eyeWide: 0, emotion: "neutral" };
-      this._lastSmile *= 0.9;
-      this._lastFrown *= 0.9;
-      this._lastSurprise *= 0.9;
+      this.face = emptyFace();
+      this._smooth = { smile: 0, frown: 0, surprise: 0, mouthOpen: 0, browUp: 0, eyeWide: 0 };
       this.onFace(this.face);
       return;
     }
@@ -265,31 +350,68 @@ export class VisionManager {
     const rawBrowUp = (get("browInnerUp") + get("browOuterUpLeft") + get("browOuterUpRight")) / 3;
     const rawEyeWide = (get("eyeWideLeft") + get("eyeWideRight")) / 2;
     const jawOpen = get("jawOpen");
-    const rawSurprise = Math.min(1, rawBrowUp * 0.45 + rawEyeWide * 0.35 + jawOpen * 0.55);
+    const rawMouthFrown = (get("mouthFrownLeft") + get("mouthFrownRight")) / 2;
+    const cheekSquint = (get("cheekSquintLeft") + get("cheekSquintRight")) / 2;
+    const noseSneer = (get("noseSneerLeft") + get("noseSneerRight")) / 2;
+    const rawSurprise = clamp01(rawBrowUp * 0.42 + rawEyeWide * 0.3 + jawOpen * 0.5);
 
-    // Yumuşatma
-    this._lastSmile = this._lastSmile * 0.7 + rawSmile * 0.3;
-    this._lastFrown = this._lastFrown * 0.7 + rawFrown * 0.3;
-    this._lastSurprise = this._lastSurprise * 0.68 + rawSurprise * 0.32;
+    const smooth = this._smooth;
+    const s = (key, raw, up = 0.45, down = 0.18) => {
+      smooth[key] = smooth[key] + (raw - smooth[key]) * (raw > smooth[key] ? up : down);
+      return smooth[key];
+    };
+    const smile = clamp01(s("smile", rawSmile) * 1.55);
+    const frown = clamp01(s("frown", rawFrown) * 1.5);
+    const surprise = clamp01(s("surprise", rawSurprise) * 1.2);
+    const mouthOpen = clamp01(s("mouthOpen", jawOpen) * 1.35);
+    const browUp = clamp01(s("browUp", rawBrowUp) * 1.2);
+    const eyeWide = clamp01(s("eyeWide", rawEyeWide) * 1.25);
 
-    const smile = Math.min(1, this._lastSmile * 1.6);
-    const frown = Math.min(1, this._lastFrown * 1.5);
-    const surprise = Math.min(1, this._lastSurprise * 1.25);
-
+    const scores = {
+      happy: smile * 0.84 + cheekSquint * 0.22,
+      surprised: surprise,
+      angry: frown * 0.72 + noseSneer * 0.25,
+      sad: rawMouthFrown * 0.62 + rawBrowUp * 0.25,
+    };
     let emotion = "neutral";
-    if (smile > 0.45) emotion = "happy";
-    else if (surprise > 0.5) emotion = "surprised";
-    else if (frown > 0.45) emotion = "angry";
+    let confidence = 0;
+    for (const [key, value] of Object.entries(scores)) {
+      if (value > confidence) {
+        confidence = value;
+        emotion = key;
+      }
+    }
+    if (confidence < 0.24) {
+      emotion = "neutral";
+      confidence = 0;
+    }
+
+    if (emotion === this._emotion) {
+      this._emotionStreak = 0;
+    } else {
+      this._emotionCandidate = emotion;
+      this._emotionStreak++;
+      if (this._emotionStreak >= 3) {
+        this._emotion = emotion;
+        this._emotionStreak = 0;
+      } else {
+        emotion = this._emotion;
+      }
+    }
 
     this.face = {
       present: true,
       smile,
       frown,
-      mouthOpen: jawOpen,
+      mouthOpen,
       surprise,
-      browUp: rawBrowUp,
-      eyeWide: rawEyeWide,
+      browUp,
+      eyeWide,
+      cheekSquint,
+      noseSneer,
+      mouthFrown: rawMouthFrown,
       emotion,
+      confidence,
       landmarks: lm,
     };
     this.onFace(this.face);
@@ -322,7 +444,6 @@ export class VisionManager {
         ctx.arc(px(p), py(p), 2.4, 0, Math.PI * 2);
         ctx.fill();
       }
-      // İşaret parmağı vurgusu
       ctx.beginPath();
       ctx.arc(px(lm[8]), py(lm[8]), 9, 0, Math.PI * 2);
       ctx.strokeStyle = this.hand.pinch ? "#ff6b6b" : "#6ee7a8";
@@ -332,30 +453,31 @@ export class VisionManager {
 
     // Yüz ifadesi rozeti
     if (this.face.present) {
-      const smile = this.face.smile;
-      const frown = this.face.frown;
-      const surprise = this.face.surprise || 0;
+      const { smile, frown, surprise, emotion } = this.face;
       let label = "😐";
-      if (smile > 0.5) label = "😄";
-      else if (surprise > 0.55) label = "😮";
+      if (emotion === "happy" || smile > 0.5) label = "😄";
+      else if (emotion === "surprised" || surprise > 0.55) label = "😮";
       else if (smile > 0.25) label = "🙂";
-      else if (frown > 0.45) label = "😠";
+      else if (emotion === "angry" || frown > 0.45) label = "😠";
+      else if (emotion === "sad") label = "🙁";
       ctx.font = `${Math.round(h * 0.11)}px system-ui, sans-serif`;
       ctx.textAlign = "right";
       ctx.textBaseline = "top";
       ctx.fillText(label, w - 8, 6);
 
-      // Gülümseme çubuğu
-      const barW = w * 0.4;
+      const barW = w * 0.38;
       const bx = w - barW - 10;
-      const by = h - 22;
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
-      ctx.fillRect(bx, by, barW, 9);
-      ctx.fillStyle = smile > frown ? "#6ee7a8" : "#f06a6a";
-      ctx.fillRect(bx, by, barW * Math.max(smile, frown), 9);
-      ctx.strokeStyle = "rgba(255,255,255,0.5)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx, by, barW, 9);
+      const drawBar = (value, color, y) => {
+        ctx.fillStyle = "rgba(0,0,0,0.38)";
+        ctx.fillRect(bx, y, barW, 7);
+        ctx.fillStyle = color;
+        ctx.fillRect(bx, y, barW * clamp01(value), 7);
+        ctx.strokeStyle = "rgba(255,255,255,0.42)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, y, barW, 7);
+      };
+      drawBar(Math.max(smile, frown), smile >= frown ? "#6ee7a8" : "#f06a6a", h - 32);
+      drawBar(surprise, "#b49bff", h - 20);
     }
   }
 }
