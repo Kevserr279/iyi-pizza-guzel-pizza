@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS = {
   geminiKey: "",
   aiModel: "auto",
   aiProxy: "",
+  showTech: false,
 };
 
 const STAGE_LABELS = {
@@ -87,6 +88,7 @@ export class Game {
       geminiKey: savedSettings.geminiKey || "",
       aiModel: savedSettings.aiModel || DEFAULT_SETTINGS.aiModel,
       aiProxy: savedSettings.aiProxy || "",
+      showTech: savedSettings.showTech === true,
     };
 
     const save = loadJSON(GAME.saveKey, null);
@@ -129,8 +131,11 @@ export class Game {
     this._faceUiAt = 0;
     this._handUiAt = 0;
     this._renderAccum = 0;
+    this._wasTalking = false;
+    this._convincedTimer = null;
 
     this._cacheDom();
+    this._applyTechVisibility();
     this._initPizza();
     this._buildTray();
     this.ai = new AIBrain({ settings: this.settings });
@@ -197,6 +202,7 @@ export class Game {
       voiceInterim: $("voice-interim"),
       voiceEngine: $("voice-engine"),
       micFill: $("mic-fill"),
+      micWave: document.querySelector(".mic-wave"),
       missionList: $("mission-list"),
       missionCount: $("mission-count"),
       voiceLog: $("voice-log"),
@@ -573,6 +579,12 @@ export class Game {
 
     this.pizza.reset();
     this._orderSig = null;
+    if (this._convincedTimer) {
+      clearTimeout(this._convincedTimer);
+      this._convincedTimer = null;
+    }
+    this._wasTalking = false;
+    this.dom.avatar.classList.remove("is-convinced", "is-talking");
     this._updateCustomerUI();
     this._renderOrderList(true);
     this._updateStageUI();
@@ -796,6 +808,14 @@ export class Game {
     this._orderSig = null;
     this._updateCustomerUI();
     this._renderOrderList(true);
+    this.dom.avatar.classList.remove("is-convinced");
+    void this.dom.avatar.offsetWidth;
+    this.dom.avatar.classList.add("is-convinced");
+    if (this._convincedTimer) clearTimeout(this._convincedTimer);
+    this._convincedTimer = setTimeout(() => {
+      this.dom.avatar.classList.remove("is-convinced");
+      this._convincedTimer = null;
+    }, 2200);
     this.sfx?.click?.();
     this._toast("📝 Müşteri siparişini güncelledi!", "info");
     this._progressPersuade();
@@ -849,10 +869,105 @@ export class Game {
     });
   }
 
+  _hashString(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  _customerCharacterHTML(c) {
+    const seed = this._hashString(`${c?.name || "musteri"}|${c?.personalityId || ""}|${c?.avatar || ""}`);
+    const pick = (arr, salt) => arr[(seed + salt * 7919) % arr.length];
+    const skins = [
+      { skin: "#f2c39a", shade: "#d79b6d" },
+      { skin: "#e2a878", shade: "#be8053" },
+      { skin: "#c98b5c", shade: "#a26a42" },
+      { skin: "#f6d2b4", shade: "#d9a988" },
+      { skin: "#9a6444", shade: "#7a4a30" },
+    ];
+    const hairColors = ["#2f1c14", "#4a2c1a", "#7a4a25", "#1b1310", "#b56a2c", "#5a3a2a"];
+    const shirtColors = ["#4f7fa8", "#c5543f", "#6c8f4f", "#d79a3e", "#8a5fa8", "#3d8b83", "#b85a7c"];
+    const accentColors = ["#f2c14e", "#e86a3a", "#7bbf7a", "#f3e3c2", "#c3a6ff"];
+    const sk = pick(skins, 1);
+    const hairColor = pick(hairColors, 2);
+    const shirt = pick(shirtColors, 3);
+    const accent = pick(accentColors, 4);
+    const hairStyle = pick(["short", "bun", "long", "curly", "cap", "beanie"], 5);
+    const collar = pick(["apron", "scarf", "plain"], 6);
+    const glasses = pick([false, true, false, true], 7);
+    const freckles = pick([false, true, false], 8);
+
+    const capHair = `<path d="M43 78 C41 48 59 30 80 30 C102 30 120 48 117 78 C108 62 96 54 80 54 C64 54 52 62 43 78 Z" fill="${hairColor}" stroke="#2b170e" stroke-width="4" stroke-linejoin="round"/>`;
+    let hairSvg = capHair;
+    if (hairStyle === "bun") {
+      hairSvg = `<circle cx="80" cy="22" r="15" fill="${hairColor}" stroke="#2b170e" stroke-width="4"/>${capHair}`;
+    } else if (hairStyle === "long") {
+      hairSvg = `${capHair}
+        <path d="M44 76 C35 96 37 118 46 133 L60 127 C53 112 51 94 55 78 Z" fill="${hairColor}" stroke="#2b170e" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M116 76 C125 96 123 118 114 133 L100 127 C107 112 109 94 105 78 Z" fill="${hairColor}" stroke="#2b170e" stroke-width="4" stroke-linejoin="round"/>`;
+    } else if (hairStyle === "curly") {
+      hairSvg = `<g fill="${hairColor}" stroke="#2b170e" stroke-width="4"><circle cx="58" cy="44" r="14"/><circle cx="80" cy="35" r="16"/><circle cx="102" cy="44" r="14"/><circle cx="47" cy="64" r="11"/><circle cx="113" cy="64" r="11"/></g>`;
+    } else if (hairStyle === "cap") {
+      hairSvg = `${capHair}
+        <path d="M50 55 C53 32 68 23 84 25 C102 27 114 42 112 57 Z" fill="${accent}" stroke="#2b170e" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M102 55 Q130 55 138 66 Q122 70 96 64 Z" fill="${accent}" stroke="#2b170e" stroke-width="4" stroke-linejoin="round"/>
+        <circle cx="82" cy="25" r="4" fill="#fff5e0" stroke="#2b170e" stroke-width="2"/>`;
+    } else if (hairStyle === "beanie") {
+      hairSvg = `<path d="M45 68 C46 38 64 26 80 26 C98 26 115 38 116 68 Z" fill="${accent}" stroke="#2b170e" stroke-width="4" stroke-linejoin="round"/>
+        <rect x="42" y="62" width="76" height="16" rx="8" fill="#f7e8c9" stroke="#2b170e" stroke-width="4"/>
+        <circle cx="80" cy="20" r="10" fill="#f7e8c9" stroke="#2b170e" stroke-width="4"/>`;
+    }
+
+    let collarSvg = `<path d="M68 143 Q80 154 92 143" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="4" stroke-linecap="round"/>`;
+    if (collar === "apron") {
+      collarSvg = `<path d="M58 152 H102 L109 210 H51 Z" fill="#f3e3c2" stroke="#2f1a10" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M58 152 L52 142 M102 152 L108 142" fill="none" stroke="#2f1a10" stroke-width="3" stroke-linecap="round"/>
+        <rect x="70" y="178" width="20" height="14" rx="4" fill="none" stroke="#b59064" stroke-width="2.5"/>`;
+    } else if (collar === "scarf") {
+      collarSvg = `<path d="M62 144 Q80 160 98 144 L94 160 Q80 170 66 160 Z" fill="${accent}" stroke="#2f1a10" stroke-width="3" stroke-linejoin="round"/>`;
+    }
+
+    const glassesSvg = glasses
+      ? `<g fill="none" stroke="#2f1a10" stroke-width="2.6"><circle cx="65" cy="82" r="12"/><circle cx="95" cy="82" r="12"/><path d="M77 82 Q80 79 83 82"/><path d="M53 78 L44 74 M107 78 L116 74"/></g>`
+      : "";
+    const frecklesSvg = freckles
+      ? `<g fill="${sk.shade}" opacity=".8"><circle cx="58" cy="96" r="1.7"/><circle cx="63" cy="99" r="1.5"/><circle cx="102" cy="96" r="1.7"/><circle cx="97" cy="99" r="1.5"/></g>`
+      : "";
+
+    return `<svg class="char-svg" viewBox="0 0 160 210" role="img" aria-label="Müşteri karakteri">
+      <ellipse cx="80" cy="204" rx="52" ry="7" fill="rgba(30,14,7,.22)"/>
+      <rect x="70" y="116" width="20" height="30" rx="8" fill="${sk.shade}" stroke="#2f1a10" stroke-width="3"/>
+      <path d="M30 210 C30 166 46 140 80 140 C114 140 130 166 130 210 Z" fill="${shirt}" stroke="#2f1a10" stroke-width="4" stroke-linejoin="round"/>
+      ${collarSvg}
+      <circle cx="44" cy="84" r="8" fill="${sk.skin}" stroke="#2f1a10" stroke-width="3"/>
+      <circle cx="116" cy="84" r="8" fill="${sk.skin}" stroke="#2f1a10" stroke-width="3"/>
+      <ellipse cx="80" cy="82" rx="37" ry="40" fill="${sk.skin}" stroke="#2f1a10" stroke-width="4"/>
+      ${hairSvg}
+      <path d="M55 69 Q65 65 73 69" fill="none" stroke="#3a2216" stroke-width="3" stroke-linecap="round"/>
+      <path d="M87 69 Q95 65 105 69" fill="none" stroke="#3a2216" stroke-width="3" stroke-linecap="round"/>
+      <g class="char-eye"><ellipse cx="65" cy="82" rx="8" ry="9.5" fill="#fffdf5" stroke="#2f1a10" stroke-width="2.6"/><circle cx="66.5" cy="83" r="4.2" fill="#2a1a12"/><circle cx="68" cy="81.5" r="1.5" fill="#fff"/></g>
+      <g class="char-eye"><ellipse cx="95" cy="82" rx="8" ry="9.5" fill="#fffdf5" stroke="#2f1a10" stroke-width="2.6"/><circle cx="96.5" cy="83" r="4.2" fill="#2a1a12"/><circle cx="98" cy="81.5" r="1.5" fill="#fff"/></g>
+      ${glassesSvg}
+      <path d="M80 86 Q76 94 82 96" fill="none" stroke="${sk.shade}" stroke-width="2.6" stroke-linecap="round"/>
+      ${frecklesSvg}
+      <g class="char-mouth mouth-happy"><path d="M64 102 Q80 122 96 102 Q80 111 64 102 Z" fill="#6b2e22" stroke="#2f1a10" stroke-width="3" stroke-linejoin="round"/></g>
+      <g class="char-mouth mouth-neutral"><path d="M68 106 Q80 112 92 106" fill="none" stroke="#2f1a10" stroke-width="3.5" stroke-linecap="round"/></g>
+      <g class="char-mouth mouth-impatient"><path d="M65 108 Q73 100 80 108 Q87 116 95 106" fill="none" stroke="#2f1a10" stroke-width="3.5" stroke-linecap="round"/></g>
+      <g class="char-mouth mouth-angry"><path d="M65 113 Q80 99 95 113" fill="none" stroke="#2f1a10" stroke-width="4" stroke-linecap="round"/></g>
+      <g class="char-sparkle" fill="#ffe08a" stroke="#c07a2a" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M22 36 l3.5 8.5 8.5 3.5 -8.5 3.5 -3.5 8.5 -3.5 -8.5 -8.5 -3.5 8.5 -3.5z"/>
+        <path d="M138 62 l2.8 6.8 6.8 2.8 -6.8 2.8 -2.8 6.8 -2.8 -6.8 -6.8 -2.8 6.8 -2.8z"/>
+      </g>
+    </svg>`;
+  }
+
   _updateCustomerUI() {
     const c = this.customer;
     if (!c) return;
-    this.dom.avatar.textContent = c.avatar;
+    this.dom.avatar.innerHTML = this._customerCharacterHTML(c);
     this.dom.name.textContent = c.name;
     this._updateMoodUI();
     this.dom.orderBake.textContent = `Pişme: ${BAKE[c.order.bake].label}`;
@@ -955,6 +1070,11 @@ export class Game {
     if (uiDue) {
       this.dom.hudSmile.style.width = `${this.smileMeter}%`;
       this.dom.smileFill.style.width = `${Math.round((this.face.present ? this.face.smile : 0) * 100)}%`;
+      const talking = Boolean(this.voice?.speaking);
+      if (talking !== this._wasTalking) {
+        this._wasTalking = talking;
+        this.dom.avatar.classList.toggle("is-talking", talking);
+      }
     }
 
     if (this.phase !== "play" || !this.customer) return;
@@ -1141,6 +1261,7 @@ export class Game {
       btn.classList.toggle("is-active", btn.dataset.tool === this.pizza.tool);
       btn.disabled = locked;
     }
+    this.dom.screenGame.classList.toggle("is-baking", stage === "bake");
   }
 
   _updateBakeOverlay() {
@@ -1338,7 +1459,7 @@ export class Game {
 
     const html = `
       <div class="result-head">
-        <div class="customer-avatar result-avatar ${`mood--${c.mood}`}">${c.avatar}</div>
+        <div class="customer-avatar result-avatar ${`mood--${c.mood}`}">${this._customerCharacterHTML(c)}</div>
         <div>
           <div class="result-name">${esc(c.name)}</div>
           <div class="result-sub">${esc(c.personalityLabel)} müşteri</div>
@@ -1628,6 +1749,15 @@ export class Game {
         </div>
       </div>
 
+      <div class="settings-group">
+        <h3>🛠️ Geliştirici</h3>
+        <label class="switch-row">
+          <span>Teknik sensör panelini göster (test modu)</span>
+          <input type="checkbox" id="set-show-tech" ${this.settings.showTech ? "checked" : ""} />
+        </label>
+        <p class="settings-note">El, jest, mimik ve ses kayıtlarını canlı görmek için aç. Normal oyunda kapalı kalır.</p>
+      </div>
+
       <div class="modal-actions">
         <button class="btn btn--ghost" id="btn-reset-save">Kaydı Sıfırla</button>
         <button class="btn btn--primary" id="btn-save-settings">Kaydet</button>
@@ -1654,6 +1784,7 @@ export class Game {
       geminiKey: $("set-gemini-key").value.trim(),
       aiModel: $("set-ai-model").value,
       aiProxy: $("set-ai-proxy").value.trim(),
+      showTech: $("set-show-tech").checked,
     };
   }
 
@@ -1675,6 +1806,7 @@ export class Game {
     this._updateTtsButton();
     this._updateAIBadge();
     this._updateVoiceEngineUI();
+    this._applyTechVisibility();
     if (this.ai.hasKey) this.ai.listModels({ force: true }).catch(() => {});
     this._toast("Ayarlar kaydedildi.", "success");
     this.closeModal();
@@ -1716,6 +1848,10 @@ export class Game {
     el.title = online
       ? `${this.ai.modeLabel} — model: ${this.ai.activeModel || this.settings.aiModel} — ses: ${this.voice.ttsEngineLabel}`
       : "Anahtar yok; dahili yaratıcı beyin çalışıyor. Ayarlardan Gemini anahtarı ekleyebilirsin.";
+  }
+
+  _applyTechVisibility() {
+    document.body.classList.toggle("show-tech", Boolean(this.settings.showTech));
   }
 
   _updateVoiceEngineUI() {
@@ -1831,6 +1967,7 @@ export class Game {
     this.dom.btnMic.textContent = on ? "🎙️ Dinleniyor" : "🎙️ Sesli Komut";
     this.dom.btnMic.classList.toggle("is-active", on);
     this.dom.btnMicHud.classList.toggle("is-active", on);
+    this.dom.micWave?.classList.toggle("is-listening", on);
     this._updateVoiceEngineUI();
   }
 

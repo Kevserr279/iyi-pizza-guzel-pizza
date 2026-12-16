@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#1a1020" />
+  <meta name="theme-color" content="#2b160e" />
   <meta name="description" content="Kamera, mimik ve iki yönlü sesli sohbetle oynanan, Gemini destekli pizzacı oyunu. Müşterini dinle, ikna et, pizzayı tam kıvamında pişir." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>" />
   <title>İyi Pizza, Güzel Pizza — El • Mimik • Ses</title>
@@ -24,6 +24,7 @@
   <section id="screen-start" class="screen screen--active">
     <div class="hero">
       <div class="hero-art" aria-hidden="true">
+        <div class="hero-plaque">🍕 İYİ PİZZA · GÜZEL PİZZA</div>
         <div class="hero-pizza">
           <div class="hero-pizza__cheese"></div>
           <span class="hero-pizza__topping t1"></span>
@@ -82,168 +83,383 @@
 
   <!-- ===================== OYUN ===================== -->
   <section id="screen-game" class="screen">
-    <header class="hud">
-      <div class="hud-brand">
-        <span class="hud-logo">🍕</span>
-        <div class="hud-brand__text">
-          <strong>İyi Pizza</strong>
-          <small id="hud-shift">Vardiya 1</small>
+    <div class="game-shell">
+      <header class="hud">
+        <div class="hud-brand">
+          <span class="hud-logo">🍕</span>
+          <div class="hud-brand__text">
+            <strong>İyi Pizza</strong>
+            <small id="hud-shift">Vardiya 1</small>
+          </div>
+          <span id="hud-ai" class="hud-ai" title="AI durumu">AI · Yerel</span>
         </div>
-        <span id="hud-ai" class="hud-ai" title="AI durumu">AI · Yerel</span>
-      </div>
 
-      <div class="hud-stats">
-        <div class="stat">
-          <span class="stat-label">Gün</span>
-          <strong id="hud-day">1</strong>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Para</span>
-          <strong id="hud-money">₺0</strong>
-        </div>
-        <div class="stat">
-          <span class="stat-label">İtibar</span>
-          <strong id="hud-rep">50</strong>
-        </div>
-        <div class="stat stat--smile" title="Kamerada gülümsersen dolar, bahşişi büyütür">
-          <span class="stat-label">Gülümseme</span>
-          <div class="meter meter--smile"><div id="hud-smile-fill"></div></div>
-        </div>
-      </div>
-
-      <div class="hud-actions">
-        <button id="btn-hud-camera" class="icon-btn" title="Kamera aç/kapat">🎥</button>
-        <button id="btn-hud-mic" class="icon-btn" title="Sesli komut">🎙️</button>
-        <button id="btn-hud-settings" class="icon-btn" title="Ayarlar">⚙️</button>
-      </div>
-    </header>
-
-    <main class="game-grid">
-      <!-- Müşteri -->
-      <aside class="panel panel--customer">
-        <div class="panel-title"><span>Müşteri</span><span id="queue-count" class="pill">1/5</span></div>
-        <div class="customer-head">
-          <div class="customer-avatar" id="customer-avatar">🧑</div>
-          <div class="customer-meta">
-            <div class="customer-name" id="customer-name">Müşteri</div>
-            <div class="customer-mood" id="customer-mood">😊 Mutlu</div>
+        <div class="hud-stats">
+          <div class="stat stat--day">
+            <span class="stat-label">Gün</span>
+            <strong id="hud-day">1</strong>
+          </div>
+          <div class="stat stat--money">
+            <span class="stat-label">Para</span>
+            <strong id="hud-money">₺0</strong>
+          </div>
+          <div class="stat stat--rep">
+            <span class="stat-label">İtibar</span>
+            <strong id="hud-rep">50</strong>
+          </div>
+          <div class="stat stat--smile" title="Kamerada gülümsersen dolar, bahşişi büyütür">
+            <span class="stat-label">Gülümseme</span>
+            <div class="meter meter--smile"><div id="hud-smile-fill"></div></div>
           </div>
         </div>
 
-        <div class="speech" id="speech-bubble">
-          <span class="speech-quote">“</span>
-            <span id="speech-text">…</span>
+        <div class="hud-actions">
+          <button id="btn-hud-camera" class="icon-btn" title="Kamera aç/kapat">🎥</button>
+          <button id="btn-hud-mic" class="icon-btn" title="Sesli komut">🎙️</button>
+          <button id="btn-hud-settings" class="icon-btn" title="Ayarlar">⚙️</button>
+        </div>
+      </header>
+
+      <!-- Dükkân sahnesi -->
+      <section class="shop-scene" aria-label="Pizzacı dükkânı">
+        <div class="scene-bg" aria-hidden="true">
+          <svg viewBox="0 0 1280 470" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="shopWall" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#6a3a25" />
+                <stop offset="0.62" stop-color="#4b2717" />
+                <stop offset="1" stop-color="#35190f" />
+              </linearGradient>
+              <pattern id="brickPat" width="132" height="58" patternUnits="userSpaceOnUse">
+                <rect width="132" height="58" fill="#6f3d26" />
+                <rect x="4" y="4" width="58" height="22" rx="4" fill="#7d482c" opacity="0.55" />
+                <rect x="70" y="32" width="58" height="22" rx="4" fill="#5d3220" opacity="0.5" />
+                <path d="M0 29h132M66 0v29M0 29v29M132 29v29" stroke="#482416" stroke-width="4" opacity="0.65" />
+              </pattern>
+              <linearGradient id="nightSky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#1b2a4a" />
+                <stop offset="0.7" stop-color="#3a2f52" />
+                <stop offset="1" stop-color="#6b3d4b" />
+              </linearGradient>
+              <linearGradient id="menuPaper" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#223326" />
+                <stop offset="1" stop-color="#16241b" />
+              </linearGradient>
+              <radialGradient id="lampGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="#ffd98a" stop-opacity="0.72" />
+                <stop offset="0.55" stop-color="#ffb04a" stop-opacity="0.22" />
+                <stop offset="1" stop-color="#ffb04a" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="counterWood" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#9a5b2c" />
+                <stop offset="0.18" stop-color="#7a4420" />
+                <stop offset="1" stop-color="#4a2814" />
+              </linearGradient>
+            </defs>
+
+            <rect width="1280" height="470" fill="url(#shopWall)" />
+            <rect width="1280" height="345" fill="url(#brickPat)" opacity="0.9" />
+            <rect y="330" width="1280" height="140" fill="#3b2013" />
+            <rect y="330" width="1280" height="12" fill="#8a5632" />
+
+            <!-- Gece penceresi -->
+            <g transform="translate(58 44)">
+              <rect width="244" height="204" rx="18" fill="#2a160d" stroke="#b0713d" stroke-width="10" />
+              <rect x="14" y="14" width="216" height="176" rx="9" fill="url(#nightSky)" />
+              <circle cx="188" cy="56" r="22" fill="#ffe5a8" opacity="0.9" />
+              <circle cx="198" cy="49" r="20" fill="#26304d" opacity="0.85" />
+              <circle cx="52" cy="48" r="2.4" fill="#ffe5a8" />
+              <circle cx="92" cy="76" r="1.8" fill="#ffe5a8" />
+              <circle cx="140" cy="40" r="2" fill="#ffe5a8" />
+              <path d="M14 150 L46 120 L78 150 L108 112 L146 150 L178 126 L230 162 V190 H14 Z" fill="#1a1324" opacity="0.9" />
+              <rect x="34" y="138" width="22" height="32" fill="#2a1d33" />
+              <rect x="40" y="146" width="7" height="8" fill="#ffd37a" opacity="0.85" />
+              <rect x="170" y="142" width="28" height="28" fill="#261a2f" />
+              <rect x="178" y="150" width="7" height="8" fill="#ffd37a" opacity="0.7" />
+              <rect x="122" y="14" width="10" height="176" fill="#b0713d" opacity="0.85" />
+              <rect x="14" y="98" width="216" height="10" fill="#b0713d" opacity="0.85" />
+              <path d="M14 14 H60 Q38 58 14 86 Z" fill="#c94a3d" opacity="0.85" />
+              <path d="M230 14 H184 Q206 58 230 86 Z" fill="#c94a3d" opacity="0.85" />
+            </g>
+
+            <!-- Menü panosu -->
+            <g transform="translate(370 38)">
+              <rect width="304" height="188" rx="16" fill="#2a160d" stroke="#b4743c" stroke-width="9" />
+              <rect x="12" y="12" width="280" height="164" rx="9" fill="url(#menuPaper)" />
+              <text x="152" y="52" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="30" fill="#f7d78c" font-weight="700" letter-spacing="2">İYİ PİZZA</text>
+              <path d="M46 64 H258" stroke="#c99a58" stroke-width="2" opacity="0.55" />
+              <text x="34" y="92" font-family="Georgia, serif" font-size="15" fill="#e8d7b0">Margherita</text>
+              <text x="270" y="92" text-anchor="end" font-family="Georgia, serif" font-size="15" fill="#f7d78c">₺120</text>
+              <text x="34" y="118" font-family="Georgia, serif" font-size="15" fill="#e8d7b0">Pepperoni</text>
+              <text x="270" y="118" text-anchor="end" font-family="Georgia, serif" font-size="15" fill="#f7d78c">₺145</text>
+              <text x="34" y="144" font-family="Georgia, serif" font-size="15" fill="#e8d7b0">Mantarlı</text>
+              <text x="270" y="144" text-anchor="end" font-family="Georgia, serif" font-size="15" fill="#f7d78c">₺135</text>
+              <text x="152" y="168" text-anchor="middle" font-family="Georgia, serif" font-size="12" fill="#c9a56a" letter-spacing="2">AFİYET OLSUN!</text>
+            </g>
+
+            <!-- Raf ve kavanozlar -->
+            <g transform="translate(870 58)">
+              <rect x="0" y="86" width="290" height="12" rx="4" fill="#8a5632" stroke="#3d2012" stroke-width="3" />
+              <rect x="0" y="152" width="290" height="12" rx="4" fill="#8a5632" stroke="#3d2012" stroke-width="3" />
+              <g stroke="#3a1e11" stroke-width="3">
+                <rect x="18" y="42" width="38" height="44" rx="7" fill="#c94a3d" />
+                <rect x="22" y="34" width="30" height="12" rx="4" fill="#e2b35e" />
+                <rect x="68" y="50" width="34" height="36" rx="6" fill="#8fae5c" />
+                <rect x="72" y="42" width="26" height="11" rx="4" fill="#e2b35e" />
+                <rect x="114" y="36" width="44" height="50" rx="8" fill="#d9a45c" />
+                <rect x="118" y="28" width="36" height="12" rx="4" fill="#b24c33" />
+                <rect x="170" y="48" width="38" height="38" rx="6" fill="#7b9a54" />
+                <rect x="175" y="40" width="28" height="11" rx="4" fill="#e2b35e" />
+                <path d="M236 80 C228 66 230 50 244 42 C250 56 252 70 246 80 Z" fill="#6f9a56" />
+                <rect x="236" y="78" width="18" height="8" rx="3" fill="#8a5632" />
+                <rect x="18" y="121" width="52" height="31" rx="6" fill="#b88a56" />
+                <rect x="78" y="116" width="42" height="36" rx="6" fill="#c94a3d" />
+                <rect x="128" y="124" width="52" height="28" rx="6" fill="#e2c07a" />
+                <rect x="190" y="112" width="38" height="40" rx="7" fill="#7b9a54" />
+                <rect x="238" y="122" width="34" height="30" rx="6" fill="#d9a45c" />
+              </g>
+            </g>
+
+            <!-- Sarkan lambalar -->
+            <g class="scene-lamp">
+              <line x1="770" y1="0" x2="770" y2="76" stroke="#2f170d" stroke-width="4" />
+              <circle cx="770" cy="108" r="88" fill="url(#lampGlow)" />
+              <path d="M744 82 Q770 52 796 82 L788 100 H752 Z" fill="#e86a3a" stroke="#3a1c10" stroke-width="4" />
+              <ellipse cx="770" cy="100" rx="20" ry="7" fill="#ffe6a3" />
+            </g>
+            <g class="scene-lamp scene-lamp--2">
+              <line x1="1120" y1="0" x2="1120" y2="66" stroke="#2f170d" stroke-width="4" />
+              <circle cx="1120" cy="98" r="82" fill="url(#lampGlow)" />
+              <path d="M1094 72 Q1120 42 1146 72 L1138 90 H1102 Z" fill="#e86a3a" stroke="#3a1c10" stroke-width="4" />
+              <ellipse cx="1120" cy="90" rx="19" ry="7" fill="#ffe6a3" />
+            </g>
+
+            <!-- İplerde sıcak ışıklar -->
+            <path d="M0 26 Q210 70 420 24 T840 26 T1280 22" fill="none" stroke="#2f170d" stroke-width="3" opacity="0.7" />
+            <g fill="#ffd37a">
+              <circle cx="120" cy="42" r="5" /><circle cx="260" cy="48" r="5" /><circle cx="400" cy="32" r="5" />
+              <circle cx="540" cy="28" r="5" /><circle cx="680" cy="38" r="5" /><circle cx="900" cy="36" r="5" />
+              <circle cx="1040" cy="30" r="5" /><circle cx="1180" cy="26" r="5" />
+            </g>
+          </svg>
         </div>
 
-        <div class="patience">
-          <div class="patience-label">
-            <span>Sabır</span>
-            <span id="patience-text">%100</span>
-          </div>
-          <div class="meter meter--patience"><div id="patience-fill"></div></div>
-        </div>
-
-        <div class="order-card">
-          <h3>Sipariş Fişi</h3>
-          <ul id="order-list" class="order-list"></ul>
-          <div class="order-meta">
-            <span id="order-bake" class="tag">Pişme: Normal</span>
-            <span id="order-slices" class="tag">8 dilim</span>
-          </div>
-        </div>
-
-        <div class="order-card missions-card">
-          <h3>🎯 Günün Görevleri <span id="mission-count" class="pill">0/3</span></h3>
-          <ul id="mission-list" class="mission-list"></ul>
-        </div>
-      </aside>
-
-      <!-- Sahne -->
-      <section class="panel panel--stage">
-        <div class="stage-top">
-          <div id="stage-badge" class="stage-badge">HAMUR AÇMA</div>
-          <div class="stage-tools">
-            <button id="btn-undo" class="btn btn--ghost btn--sm">↶ Geri</button>
-            <button id="btn-reset" class="btn btn--ghost btn--sm">🗑 Sıfırla</button>
-          </div>
-        </div>
-
-        <div class="pizza-wrap" id="pizza-wrap">
-          <canvas id="pizza-canvas" width="640" height="640" aria-label="Pizza tezgahı"></canvas>
-          <div id="bake-overlay" class="bake-overlay hidden">
-            <div class="bake-meter">
-              <div id="bake-zone" class="bake-zone"></div>
-              <div id="bake-needle" class="bake-needle"></div>
+        <div class="scene-content">
+          <div class="customer-bay">
+            <div class="customer-avatar mood--neutral" id="customer-avatar" aria-hidden="true"></div>
+            <div class="customer-nameplate">
+              <strong class="customer-name" id="customer-name">Müşteri</strong>
+              <span class="customer-mood" id="customer-mood">😊 Mutlu</span>
             </div>
-            <div id="bake-label" class="bake-label">Fırında...</div>
           </div>
-          <div id="cut-hint" class="cut-hint hidden">Dilimlemek için pizza üzerinde kaydır ✂️</div>
-          <div id="oven-glow" class="oven-glow hidden"></div>
-          <div id="stage-flash" class="stage-flash"></div>
+
+          <div class="dialogue-bay">
+            <div class="speech" id="speech-bubble">
+              <span class="speech-quote">“</span>
+              <span id="speech-text">…</span>
+            </div>
+            <div id="voice-interim" class="voice-interim speech-live" aria-live="polite"></div>
+            <div class="patience">
+              <div class="patience-label">
+                <span>⏳ Sabır</span>
+                <span id="patience-text">%100</span>
+              </div>
+              <div class="meter meter--patience"><div id="patience-fill"></div></div>
+            </div>
+          </div>
+
+          <div class="scene-side">
+            <aside class="cam-dock" aria-label="Kamera ve mikrofon">
+              <div class="cam-frame" id="cam-frame">
+                <video id="cam-video" autoplay playsinline muted></video>
+                <canvas id="cam-overlay" width="320" height="240"></canvas>
+                <div id="cam-off" class="cam-off">Kamera kapalı</div>
+                <div id="cam-badge" class="cam-badge hidden">● CANLI</div>
+              </div>
+
+              <div class="voice-dock">
+                <div class="voice-live">
+                  <div class="mic-wave" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span><span></span>
+                  </div>
+                  <div class="mic-meter" title="Mikrofon seviyesi"><div id="mic-fill"></div></div>
+                  <span id="voice-engine" class="voice-engine-badge">Tarayıcı sesi</span>
+                </div>
+                <div class="voice-buttons">
+                  <button id="btn-mic-toggle" class="btn btn--sm">🎙️ Sesli Komut</button>
+                  <button id="btn-cam-toggle" class="btn btn--sm">Kamerayı Aç</button>
+                  <button id="btn-tts-toggle" class="btn btn--ghost btn--sm">🔊 Müşteri Sesi</button>
+                </div>
+                <div id="stt-status" class="status-line">Mikrofon kapalı</div>
+              </div>
+
+              <button id="btn-ai-settings" class="btn btn--ghost btn--sm cam-settings" title="Ses Ayarları" aria-label="Ses Ayarları">⚙️</button>
+
+              <!-- Teknik sensörler: varsayılan gizli, Ayarlar > Geliştirici -->
+              <div class="tech-panel" id="tech-panel" aria-label="Teknik sensör bilgileri">
+                <div class="sensor">
+                  <div class="sensor-row">
+                    <span>Gülümseme</span>
+                    <div class="meter meter--smile"><div id="smile-fill"></div></div>
+                  </div>
+                  <div class="sensor-row">
+                    <span>El</span>
+                    <strong id="hand-status">—</strong>
+                  </div>
+                  <div class="sensor-row">
+                    <span>Jest</span>
+                    <strong id="gesture-status">—</strong>
+                  </div>
+                  <div class="sensor-row">
+                    <span>İfade</span>
+                    <strong id="face-status">—</strong>
+                  </div>
+                  <div class="sensor-row">
+                    <span>Şaşkınlık</span>
+                    <div class="meter meter--surprise"><div id="surprise-fill"></div></div>
+                  </div>
+                </div>
+                <div id="voice-log" class="voice-log" aria-live="polite"></div>
+              </div>
+            </aside>
+
+            <div class="ticket-bay">
+              <div class="ticket-rope" aria-hidden="true"></div>
+              <div class="order-ticket">
+                <div class="ticket-clip" aria-hidden="true"></div>
+                <div class="order-card">
+                  <h3>🧾 Sipariş Fişi <span id="queue-count" class="pill">1/5</span></h3>
+                  <ul id="order-list" class="order-list"></ul>
+                  <div class="order-meta">
+                    <span id="order-bake" class="tag">Pişme: Normal</span>
+                    <span id="order-slices" class="tag">8 dilim</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="action-row">
-          <button id="action-primary" class="btn btn--primary btn--lg">Fırına Ver</button>
-          <button id="action-auto-cut" class="btn btn--ghost hidden">Otomatik Dilimle</button>
+        <div class="scene-counter" aria-hidden="true">
+          <span class="counter-logo">🍕 İYİ PİZZA · GÜZEL PİZZA</span>
+          <span class="counter-decor">🧄 🍅 🌿</span>
         </div>
-
-        <div class="tray" id="topping-tray"></div>
       </section>
 
-      <!-- Kamera / Ses -->
-      <aside class="panel panel--vision">
-        <div class="vision-head">
-          <h3>Kamera & Ses</h3>
-          <button id="btn-cam-toggle" class="btn btn--sm">Kamerayı Aç</button>
-        </div>
+      <!-- Günün görevleri -->
+      <div class="order-card missions-card">
+        <h3>🎯 Günün Görevleri <span id="mission-count" class="pill">0/3</span></h3>
+        <ul id="mission-list" class="mission-list"></ul>
+      </div>
 
-        <div class="cam-frame" id="cam-frame">
-          <video id="cam-video" autoplay playsinline muted></video>
-          <canvas id="cam-overlay" width="320" height="240"></canvas>
-          <div id="cam-off" class="cam-off">Kamera kapalı</div>
-          <div id="cam-badge" class="cam-badge hidden">● CANLI</div>
-        </div>
+      <!-- Mutfak -->
+      <main class="kitchen-scene">
+        <aside class="ingredient-shelf" aria-label="Malzeme kaseleri">
+          <div class="shelf-sign">🥣 Malzeme Kaseleri</div>
+          <div class="tray" id="topping-tray"></div>
+        </aside>
 
-        <div class="sensor">
-          <div class="sensor-row">
-            <span>Gülümseme</span>
-            <div class="meter meter--smile"><div id="smile-fill"></div></div>
+        <section class="panel panel--stage">
+          <div class="stage-top">
+            <div id="stage-badge" class="stage-badge">HAMUR AÇMA</div>
+            <div class="stage-tools">
+              <button id="btn-undo" class="btn btn--ghost btn--sm">↶ Geri</button>
+              <button id="btn-reset" class="btn btn--ghost btn--sm">🗑 Sıfırla</button>
+            </div>
           </div>
-          <div class="sensor-row">
-            <span>El</span>
-            <strong id="hand-status">—</strong>
-          </div>
-          <div class="sensor-row">
-            <span>Jest</span>
-            <strong id="gesture-status">—</strong>
-          </div>
-          <div class="sensor-row">
-            <span>İfade</span>
-            <strong id="face-status">—</strong>
-          </div>
-          <div class="sensor-row">
-            <span>Şaşkınlık</span>
-            <div class="meter meter--surprise"><div id="surprise-fill"></div></div>
-          </div>
-        </div>
 
-        <div class="voice-block">
-          <div class="voice-buttons">
-            <button id="btn-mic-toggle" class="btn btn--sm">🎙️ Sesli Komut</button>
-            <button id="btn-tts-toggle" class="btn btn--ghost btn--sm">🔊 Müşteri Sesi</button>
+          <div class="prep-board">
+            <div class="pizza-wrap" id="pizza-wrap">
+              <canvas id="pizza-canvas" width="640" height="640" aria-label="Pizza tezgahı"></canvas>
+              <div id="bake-overlay" class="bake-overlay hidden">
+                <div class="bake-meter">
+                  <div id="bake-zone" class="bake-zone"></div>
+                  <div id="bake-needle" class="bake-needle"></div>
+                </div>
+                <div id="bake-label" class="bake-label">Fırında...</div>
+              </div>
+              <div id="cut-hint" class="cut-hint hidden">Dilimlemek için pizza üzerinde kaydır ✂️</div>
+              <div id="oven-glow" class="oven-glow hidden"></div>
+              <div id="stage-flash" class="stage-flash"></div>
+            </div>
           </div>
-          <div class="voice-live">
-            <div class="mic-meter" title="Mikrofon seviyesi"><div id="mic-fill"></div></div>
-            <span id="voice-engine" class="voice-engine-badge">Tarayıcı sesi</span>
-          </div>
-          <div id="stt-status" class="status-line">Mikrofon kapalı</div>
-          <div id="voice-interim" class="voice-interim" aria-live="polite"></div>
-          <div id="voice-log" class="voice-log" aria-live="polite"></div>
-        </div>
 
-        <button id="btn-ai-settings" class="btn btn--ghost btn--sm btn--block">⚙️ Ses Ayarları</button>
-      </aside>
-    </main>
+          <div class="action-row">
+            <button id="action-primary" class="btn btn--primary btn--lg">Fırına Ver</button>
+            <button id="action-auto-cut" class="btn btn--ghost hidden">Otomatik Dilimle</button>
+          </div>
+        </section>
+
+        <aside class="oven-side" aria-hidden="true">
+          <svg class="stone-oven-svg" viewBox="0 0 280 372" role="img" aria-label="Taş fırın">
+            <defs>
+              <radialGradient id="ovenStone" cx="36%" cy="24%" r="86%">
+                <stop offset="0" stop-color="#a98568" />
+                <stop offset="0.55" stop-color="#7b5a44" />
+                <stop offset="1" stop-color="#4b3124" />
+              </radialGradient>
+              <radialGradient id="fireGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="#ffd166" stop-opacity="0.95" />
+                <stop offset="0.55" stop-color="#ff7a1a" stop-opacity="0.48" />
+                <stop offset="1" stop-color="#ff7a1a" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="fireCore" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0" stop-color="#ff7a1a" />
+                <stop offset="0.55" stop-color="#ffc247" />
+                <stop offset="1" stop-color="#fff0a8" />
+              </linearGradient>
+              <linearGradient id="ovenFloor" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#5a2a16" />
+                <stop offset="1" stop-color="#2a130a" />
+              </linearGradient>
+            </defs>
+
+            <ellipse cx="130" cy="352" rx="98" ry="12" fill="rgba(10,5,2,0.4)" />
+            <rect x="28" y="294" width="204" height="58" rx="10" fill="#5c3a2a" stroke="#2d170e" stroke-width="6" />
+            <path d="M36 294 Q36 100 130 100 Q224 100 224 294 Z" fill="url(#ovenStone)" stroke="#2d170e" stroke-width="7" />
+            <path d="M64 246 Q70 142 130 132" fill="none" stroke="rgba(255,226,190,0.2)" stroke-width="8" stroke-linecap="round" />
+            <path d="M42 226 H218 M50 184 H210 M66 146 H194 M88 118 V294 M172 118 V294 M44 260 H216" stroke="rgba(40,22,14,0.3)" stroke-width="4" fill="none" />
+            <path d="M78 294 V234 Q78 170 130 170 Q182 170 182 234 V294 Z" fill="#170b07" stroke="#35190f" stroke-width="8" />
+            <path d="M90 288 V236 Q90 184 130 184 Q170 184 170 236 V288 Z" fill="url(#ovenFloor)" />
+
+            <g fill="#6b3b1e" stroke="#2f170c" stroke-width="3">
+              <rect x="100" y="274" width="60" height="11" rx="5" transform="rotate(-8 130 280)" />
+              <rect x="104" y="282" width="52" height="10" rx="5" transform="rotate(9 130 286)" />
+            </g>
+
+            <g class="oven-fire">
+              <ellipse cx="130" cy="274" rx="46" ry="14" fill="url(#fireGlow)" opacity="0.8" />
+              <g class="flame flame--1">
+                <path d="M130 281 C108 274 108 246 122 224 C124 238 134 240 134 224 C146 240 154 262 142 278 C138 283 132 282 130 281 Z" fill="url(#fireCore)" />
+              </g>
+              <g class="flame flame--2">
+                <path d="M114 280 C102 273 104 256 114 244 C114 254 122 258 124 248 C132 260 134 272 126 281 Z" fill="#ffb238" opacity="0.92" />
+              </g>
+              <g class="flame flame--3">
+                <path d="M140 281 C148 272 148 258 142 248 C154 256 158 270 148 281 Z" fill="#ff8a2a" opacity="0.92" />
+              </g>
+              <g fill="#ffcf6a">
+                <circle cx="112" cy="282" r="2.4" /><circle cx="128" cy="284" r="2.8" /><circle cx="146" cy="282" r="2.3" />
+                <circle cx="120" cy="270" r="1.6" /><circle cx="138" cy="272" r="1.8" />
+              </g>
+            </g>
+
+            <g class="peel" transform="rotate(12 242 288)">
+              <rect x="237" y="150" width="10" height="168" rx="5" fill="#b9783f" stroke="#5a3119" stroke-width="3" />
+              <ellipse cx="242" cy="138" rx="34" ry="24" fill="#d99a5b" stroke="#5a3119" stroke-width="4" />
+              <ellipse cx="242" cy="136" rx="23" ry="15" fill="#e8b477" opacity="0.72" />
+            </g>
+
+            <g class="oven-smoke" fill="rgba(255,240,220,0.32)">
+              <circle class="smoke smoke--1" cx="116" cy="96" r="12" />
+              <circle class="smoke smoke--2" cx="134" cy="76" r="16" />
+              <circle class="smoke smoke--3" cx="112" cy="56" r="10" />
+            </g>
+          </svg>
+          <div class="oven-label">🔥 Taş Fırın</div>
+        </aside>
+      </main>
+    </div>
   </section>
 
   <div id="toast-layer" class="toast-layer" aria-live="polite"></div>
