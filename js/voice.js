@@ -40,6 +40,8 @@ export class VoiceSystem {
     this._monitorBroken = false;
     this._micLevel = 0;
     this._noiseFloor = 0.012;
+    const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
+    this._monitorInterval = coarse || (typeof window !== "undefined" && window.innerWidth < 820) ? 90 : 55;
 
     this.recognition = null;
     this._sttWanted = false;
@@ -390,7 +392,7 @@ export class VoiceSystem {
         const ctx = this._ensureAudio();
         const src = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
+        analyser.fftSize = 256;
         analyser.smoothingTimeConstant = 0.55;
         src.connect(analyser);
         this._monitor = {
@@ -419,7 +421,7 @@ export class VoiceSystem {
 
   _startMonitorLoop() {
     if (this._monitorTimer) return;
-    this._monitorTimer = setInterval(() => this._readMonitor(), 55);
+    this._monitorTimer = setInterval(() => this._readMonitor(), this._monitorInterval);
   }
 
   _readMonitor() {

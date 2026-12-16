@@ -8,6 +8,7 @@ const CX = W / 2;
 const CY = H / 2;
 const R = 252;
 const INNER = R * 0.9;
+const TOPPING_SPRITE = 64;
 
 export class Pizza {
   constructor(canvas, sfx, hooks = {}) {
@@ -40,9 +41,10 @@ export class Pizza {
     this._cutPreview = null;
     this._activePointer = null;
     this._lastSfx = 0;
+    this._needsRender = true;
 
-    this._doughSpots = this._makeSpots(90, INNER * 0.98, 1.5, 5);
-    this._charSpots = this._makeSpots(70, INNER * 0.95, 2, 9);
+    this._doughSpots = this._makeSpots(64, INNER * 0.98, 1.5, 5);
+    this._charSpots = this._makeSpots(48, INNER * 0.95, 2, 9);
     this._cheeseBits = [];
 
     // Statik katman önbelleği: hamur + sos + peynir + malzemeler.
@@ -51,6 +53,7 @@ export class Pizza {
     this._layer.height = H;
     this._lctx = this._layer.getContext("2d");
     this._layerDirty = true;
+    this._toppingSprites = new Map();
 
     this._bindPointer();
     this.render(0);
@@ -77,6 +80,25 @@ export class Pizza {
 
   /* ---------------- durum ---------------- */
 
+  get needsRender() {
+    return this._needsRender;
+  }
+
+  /** Sürekli animasyon gerektiren durumlar (fırın, hamur açma, kesim, el imleci). */
+  get animating() {
+    return (
+      this.stretching ||
+      this.stage === "bake" ||
+      Boolean(this._cutPreview) ||
+      Boolean(this.handCursor) ||
+      this._painting
+    );
+  }
+
+  markDirty() {
+    this._needsRender = true;
+  }
+
   get bakeValue() {
     return this.model.bake;
   }
@@ -84,6 +106,7 @@ export class Pizza {
   setStage(stage) {
     if (this.stage === stage) return;
     this.stage = stage;
+    this._needsRender = true;
     this.hooks.onStage?.(stage);
   }
 
@@ -103,6 +126,7 @@ export class Pizza {
     this.stretching = false;
     this._stretchT = 0;
     this._layerDirty = true;
+    this._needsRender = true;
     this.setStage("build");
     if (!keepTool) this.tool = "sauce";
     this.hooks.onChange?.();
@@ -113,6 +137,7 @@ export class Pizza {
     if (this.stage !== "build" || this.doughReady || this.stretching) return false;
     this.stretching = true;
     this._stretchT = 0;
+    this._needsRender = true;
     this.sfx?.whoosh();
     return true;
   }
@@ -143,6 +168,7 @@ export class Pizza {
     this.model.cuts = snap.cuts;
     this.model.bake = snap.bake;
     this._layerDirty = true;
+    this._needsRender = true;
     this.hooks.onChange?.();
     return true;
   }
@@ -164,13 +190,14 @@ export class Pizza {
       }
     }
     if (level >= 2 && this.model.cheese.length === 0) {
-      for (let i = 0; i < 260; i++) {
+      for (let i = 0; i < 140; i++) {
         const a = Math.random() * Math.PI * 2;
         const rr = Math.sqrt(Math.random()) * INNER * 0.92;
         this.model.cheese.push({ x: CX + Math.cos(a) * rr, y: CY + Math.sin(a) * rr, r: rand(4, 8) });
       }
     }
     this._layerDirty = true;
+    this._needsRender = true;
     this.hooks.onChange?.();
   }
 
@@ -269,16 +296,16 @@ export class Pizza {
     const canSound = now - this._lastSfx > 70;
 
     if (this.tool === "sauce") {
-      const exists = this.model.sauce.some((s) => dist(s.x, s.y, x, y) < 13);
-      if (exists || this.model.sauce.length > 200) return;
+      const exists = this.model.sauce.some((s) => dist(s.x, s.y, x, y) < 14);
+      if (exists || this.model.sauce.length > 120) return;
       this.model.sauce.push({ x, y, r: rand(15, 25) });
       if (canSound && this.sfx) {
         this.sfx.sauce();
         this._lastSfx = now;
       }
     } else if (this.tool === "cheese") {
-      const exists = this.model.cheese.some((s) => dist(s.x, s.y, x, y) < 7);
-      if (exists || this.model.cheese.length > 560) return;
+      const exists = this.model.cheese.some((s) => dist(s.x, s.y, x, y) < 8);
+      if (exists || this.model.cheese.length > 220) return;
       this.model.cheese.push({ x, y, r: rand(4, 8) });
       if (canSound && this.sfx) {
         this.sfx.sprinkle();
@@ -301,6 +328,7 @@ export class Pizza {
       }
     }
     this._layerDirty = true;
+    this._needsRender = true;
   }
 
   /* ---------------- fırın ---------------- */
@@ -309,6 +337,7 @@ export class Pizza {
     if (this.stage !== "build") return false;
     this.model.bake = 0;
     this.model.burnt = false;
+    this._needsRender = true;
     this.setStage("bake");
     this.sfx?.oven();
     return true;
@@ -320,6 +349,7 @@ export class Pizza {
       if (this._stretchT >= 1) {
         this.stretching = false;
         this.doughReady = true;
+        this._needsRender = true;
         this.hooks.onDoughReady?.();
         this.hooks.onChange?.();
       }
@@ -335,6 +365,7 @@ export class Pizza {
   takeOut() {
     if (this.stage !== "bake") return false;
     if (this.model.bake > 1.18) this.model.burnt = true;
+    this._needsRender = true;
     this.setStage("cut");
     this.sfx?.ding();
     return true;
@@ -348,6 +379,7 @@ export class Pizza {
     const passesCenter = distToSegment(CX, CY, line.x1, line.y1, line.x2, line.y2) < R * 0.5;
     if (!passesCenter) return false;
     this.model.cuts.push({ ...line });
+    this._needsRender = true;
     this.sfx?.cut();
     this.hooks.onChange?.();
     return true;
@@ -362,6 +394,7 @@ export class Pizza {
       const dy = Math.sin(a) * R * 0.96;
       this.model.cuts.push({ x1: CX - dx, y1: CY - dy, x2: CX + dx, y2: CY + dy });
     }
+    this._needsRender = true;
     this.sfx?.cut();
     this.hooks.onChange?.();
   }
@@ -379,6 +412,7 @@ export class Pizza {
   /* ---------------- çizim ---------------- */
 
   render(time = 0) {
+    this._needsRender = false;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, W, H);
 
@@ -455,12 +489,11 @@ export class Pizza {
     ctx.scale(s, s);
     ctx.translate(-CX, -CY);
 
-    // Gölge
+    // Gölge (mobilde blur yerine düz halka)
     ctx.save();
     ctx.beginPath();
-    ctx.arc(CX + 4, CY + 10, R, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
-    ctx.filter = "blur(10px)";
+    ctx.arc(CX + 5, CY + 11, R + 5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
     ctx.fill();
     ctx.restore();
 
@@ -509,51 +542,67 @@ export class Pizza {
 
   _drawSauce(ctx) {
     if (!this.model.sauce.length) return;
+    ctx.fillStyle = "rgba(183,40,31,0.92)";
     for (const s of this.model.sauce) {
-      const g = ctx.createRadialGradient(s.x - 4, s.y - 4, 1, s.x, s.y, s.r);
-      g.addColorStop(0, "rgba(212,64,45,0.95)");
-      g.addColorStop(0.7, "rgba(178,38,30,0.9)");
-      g.addColorStop(1, "rgba(150,28,24,0.75)");
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(212,64,45,0.5)";
+    for (let i = 0; i < this.model.sauce.length; i += 2) {
+      const s = this.model.sauce[i];
+      ctx.beginPath();
+      ctx.arc(s.x - s.r * 0.22, s.y - s.r * 0.24, s.r * 0.55, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
   _drawCheese(ctx) {
+    if (!this.model.cheese.length) return;
     const melt = clamp(this.model.bake / 1.0, 0, 1);
-    ctx.save();
-    ctx.shadowColor = "rgba(120,72,14,0.22)";
-    ctx.shadowBlur = 2.5;
-    ctx.shadowOffsetY = 1;
+    ctx.fillStyle = `rgba(255,240,196,${0.95 - melt * 0.08})`;
     for (const c of this.model.cheese) {
       const r = c.r * (1 + melt * 0.5);
-      const g = ctx.createRadialGradient(c.x - 1, c.y - 1, 0.5, c.x, c.y, r);
-      g.addColorStop(0, `rgba(255,252,240,${0.98 - melt * 0.1})`);
-      g.addColorStop(0.55, `rgba(255,240,196,${0.95 - melt * 0.08})`);
-      g.addColorStop(1, `rgba(238,198,118,${0.9 - melt * 0.05})`);
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, r, r * 0.86, c.x * 0.01, 0, Math.PI * 2);
-      ctx.fillStyle = g;
       ctx.fill();
     }
-    ctx.restore();
+    ctx.fillStyle = `rgba(255,252,240,${0.7 - melt * 0.1})`;
+    for (let i = 0; i < this.model.cheese.length; i += 2) {
+      const c = this.model.cheese[i];
+      const r = c.r * (1 + melt * 0.5);
+      ctx.beginPath();
+      ctx.ellipse(c.x - r * 0.2, c.y - r * 0.25, r * 0.45, r * 0.38, c.x * 0.01, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   _drawToppings(ctx) {
     for (const t of this.model.toppings) {
+      const sprite = this._toppingSprite(t.type);
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.rotate(t.rot || 0);
       const s = t.scale || 1;
       ctx.scale(s, s);
-      ctx.shadowColor = "rgba(0,0,0,0.28)";
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetY = 2;
-      this._drawToppingArt(ctx, t.type);
+      ctx.drawImage(sprite, -TOPPING_SPRITE / 2, -TOPPING_SPRITE / 2);
       ctx.restore();
     }
+  }
+
+  // Malzeme görselini bir kez küçük tuvale çizip tekrar kullan (gradient maliyeti yok).
+  _toppingSprite(type) {
+    let sprite = this._toppingSprites.get(type);
+    if (sprite) return sprite;
+    const size = TOPPING_SPRITE;
+    sprite = document.createElement("canvas");
+    sprite.width = size;
+    sprite.height = size;
+    const sctx = sprite.getContext("2d");
+    sctx.translate(size / 2, size / 2);
+    this._drawToppingArt(sctx, type);
+    this._toppingSprites.set(type, sprite);
+    return sprite;
   }
 
   _drawToppingArt(ctx, type) {

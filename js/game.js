@@ -6,6 +6,7 @@ import {
   FOOD_TOPPINGS,
   GAME,
   GEMINI_VOICES,
+  MISSION_TEMPLATES,
   MOOD_INFO,
   PERSONALITIES,
   PERSONALITY_GEMINI_VOICE,
@@ -65,6 +66,12 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Telefonda çizim ve UI güncellemelerini sınırlayarak ısınmayı/kasmayı azalt.
+const IS_MOBILE = typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 820);
+const RENDER_FPS = IS_MOBILE ? 30 : 60;
+const UI_INTERVAL = IS_MOBILE ? 0.12 : 0.08;
+const STATUS_INTERVAL = IS_MOBILE ? 160 : 100;
+
 export class Game {
   constructor({ sfx }) {
     this.sfx = sfx;
@@ -88,6 +95,9 @@ export class Game {
     this.day = save?.day ?? 1;
     this.reputation = save?.reputation ?? GAME.startReputation;
     this.upgrades = { oven: 0, charm: 0, patience: 0, marketing: 0, prep: 0, ...(save?.upgrades || {}) };
+    this.seed = Number(save?.seed) || randInt(1, 999999999);
+    this.missions = this._normalizeMissions(save?.missions);
+    this.missionsDay = Number(save?.missionsDay) || 0;
 
     this.phase = "menu"; // menu | play | result | dayend
     this.customer = null;
@@ -115,6 +125,10 @@ export class Game {
     this._lastSaidAt = 0;
     this._lastCmd = null;
     this._playerReplyCooldown = 0;
+    this._uiTimer = 0;
+    this._faceUiAt = 0;
+    this._handUiAt = 0;
+    this._renderAccum = 0;
 
     this._cacheDom();
     this._initPizza();
@@ -126,6 +140,7 @@ export class Game {
 
     this.sfx.setMuted(this.settings.sfx === false);
     this._updateHUD();
+    this._renderMissions();
     this._updateAIBadge();
     this._updateCamUI();
     this._updateMicUI();
@@ -182,7 +197,8 @@ export class Game {
       voiceInterim: $("voice-interim"),
       voiceEngine: $("voice-engine"),
       micFill: $("mic-fill"),
-      suggestRow: $("suggest-row"),
+      missionList: $("mission-list"),
+      missionCount: $("mission-count"),
       voiceLog: $("voice-log"),
       btnCam: $("btn-cam-toggle"),
       btnCamHud: $("btn-hud-camera"),
@@ -278,11 +294,6 @@ export class Game {
     this.dom.btnMic.addEventListener("click", () => this.toggleMic());
     this.dom.btnMicHud.addEventListener("click", () => this.toggleMic());
     this.dom.btnTts.addEventListener("click", () => this.toggleTTS());
-    this.dom.suggestRow?.addEventListener("click", (e) => {
-      const chip = e.target.closest("[data-suggest]");
-      if (!chip) return;
-      this._useSuggestion(chip.dataset.suggest || "");
-    });
 
     this.dom.actionPrimary.addEventListener("click", () => this.triggerPrimaryAction());
     this.dom.autoCut.addEventListener("click", () => this.autoCut());
@@ -319,17 +330,18 @@ export class Game {
     this._maybeAutoMic();
   }
 
-  async _maybeAutoMic() {
+  _maybeAutoMic() {
+    if (this.voice.sttEnabled || !VoiceSystem.sttSupported()) return;
+    // Başlat düğmesi bir kullanıcı hareketi olduğu için tarayıcı izin istemini
+    // burada açabiliriz; böylece sohbet ChatGPT'deki gibi doğrudan başlar.
     try {
-      if (this.voice.sttEnabled || !VoiceSystem.sttSupported()) return;
-      const perm = await navigator.permissions?.query?.({ name: "microphone" });
-      if (perm?.state === "granted") {
-        this.voice.startSTT();
-        this._updateMicUI();
+      if (this.voice.startSTT()) {
+        this._toast("🎙️ Mikrofon açıldı — müşterinle konuşmaya başla.", "info");
       }
     } catch {
-      /* izin API'si yoksa kullanıcı düğmeyi kullanır */
+      /* tarayıcı desteklemiyorsa düğme kullanılır */
     }
+    this._updateMicUI();
   }
 
   beginDay(day) {
@@ -337,9 +349,209 @@ export class Game {
     this.servedCount = 0;
     this.dayStats = { earned: 0, starsSum: 0 };
     this.phase = "play";
+    const freshMissions = this._setupMissions(day);
     this._updateHUD();
     this._save();
     this.spawnCustomer();
+    if (freshMissions) this._toast("🎯 Günün 3 yeni görevi belirdi!", "info");
+  }
+
+  /* ===================== GÜNLÜK GÖREVLER ===================== */
+
+  _normalizeMissions(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((m) => m && m.id && Number(m.target) > 0)
+      .map((m) => ({
+        ...m,
+        target: Math.max(1, Math.round(Number(m.target))),
+        progress: clamp(Number(m.progress) || 0, 0, Math.max(1, Math.round(Number(m.target)))),
+        rewardMoney: Math.max(0, Math.round(Number(m.rewardMoney) || 0)),
+        rewardRep: Math.max(0, Math.round(Number(m.rewardRep) || 0)),
+        done: Boolean(m.done),
+      }));
+  }
+
+  _generateMissions(day) {
+    const pool = MISSION_TEMPLATES.slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = randInt(0, i);
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+
+    const picks = [];
+    for (const template of pool) {
+      if (picks.length >= 3) break;
+      const mission = this._instantiateMission(template, day);
+      // Aynı türden iki görev gelmesin.
+      if (picks.some((m) => m.type === mission.type)) continue;
+      picks.push(mission);
+    }
+    while (picks.length < 3) {
+      const template = choice(MISSION_TEMPLATES);
+      if (!picks.some((m) => m.type === template.type)) picks.push(this._instantiateMission(template, day));
+    }
+    return picks;
+  }
+
+  _instantiateMission(template, day) {
+    const target = Math.max(1, Math.min(template.cap || 99, Math.round(template.base + (day - 1) * template.step)));
+    const rewardMoney = Math.round(template.money * (1 + (day - 1) * 0.08));
+    const mission = {
+      id: template.id,
+      icon: template.icon,
+      title: template.title,
+      desc: template.desc,
+      type: template.type,
+      target,
+      progress: 0,
+      done: false,
+      rewardMoney,
+      rewardRep: template.rep || 0,
+    };
+
+    if (template.topping) {
+      const top = choice(FOOD_TOPPINGS);
+      mission.id = `${template.id}:${top.id}`;
+      mission.icon = top.icon;
+      mission.meta = { topping: top.id };
+      mission.title = template.title.replace("{topping}", top.name);
+      mission.desc = template.desc.replace("{topping}", top.name);
+    }
+    mission.desc = mission.desc.replace("{target}", target);
+    return mission;
+  }
+
+  _setupMissions(day) {
+    if (this.missionsDay === day && this.missions.length === 3) {
+      this._renderMissions();
+      return false;
+    }
+    this.missionsDay = day;
+    this.missions = this._generateMissions(day);
+    this._renderMissions();
+    return true;
+  }
+
+  _renderMissions() {
+    if (!this.dom?.missionList) return;
+    if (!this.missions.length) {
+      this.dom.missionList.innerHTML = "";
+      if (this.dom.missionCount) this.dom.missionCount.textContent = "0/0";
+      return;
+    }
+    this.dom.missionList.innerHTML = this.missions
+      .map((m) => {
+        const progress = Math.min(m.progress, m.target);
+        const pct = Math.round((progress / m.target) * 100);
+        return `<li class="mission-item ${m.done ? "is-done" : ""}">
+          <div class="mission-head">
+            <span class="mission-ico">${m.icon}</span>
+            <span class="mission-title">${esc(m.title)}</span>
+            <span class="mission-reward">+${formatMoney(m.rewardMoney)}</span>
+          </div>
+          <div class="mission-desc">${esc(m.desc)}</div>
+          <div class="mission-bar"><div style="width:${pct}%"></div></div>
+          <div class="mission-progress">${m.done ? "Tamamlandı ✓" : `${progress}/${m.target}`}</div>
+        </li>`;
+      })
+      .join("");
+    if (this.dom.missionCount) {
+      const done = this.missions.filter((m) => m.done).length;
+      this.dom.missionCount.textContent = `${done}/${this.missions.length}`;
+    }
+  }
+
+  _missionsSummaryHTML() {
+    return this.missions
+      .map(
+        (m) => `<li class="mission-item ${m.done ? "is-done" : ""}">
+          <div class="mission-head">
+            <span class="mission-ico">${m.icon}</span>
+            <span class="mission-title">${esc(m.title)}</span>
+            <span class="mission-reward">${m.done ? "✓" : `${Math.min(m.progress, m.target)}/${m.target}`}</span>
+          </div>
+        </li>`
+      )
+      .join("");
+  }
+
+  _progressPersuade() {
+    const mission = this.missions.find((m) => m.type === "persuade" && !m.done);
+    if (!mission) return;
+    mission.progress = Math.min(mission.target, mission.progress + 1);
+    this._checkMissionCompletion([mission]);
+    this._renderMissions();
+  }
+
+  _progressMissions(detail) {
+    const touched = [];
+    const c = this.customer;
+
+    for (const m of this.missions) {
+      if (m.done) continue;
+      let inc = 0;
+      switch (m.type) {
+        case "serve":
+          inc = 1;
+          break;
+        case "stars":
+          inc = Number(detail.stars) || 0;
+          break;
+        case "fiveStar":
+          inc = detail.stars === 5 ? 1 : 0;
+          break;
+        case "payout":
+          inc = Number(detail.payout) || 0;
+          break;
+        case "smileServe":
+          inc = !detail.timedOut && (Number(detail.charmBonus) || 0) > 0 ? 1 : 0;
+          break;
+        case "bakeOk":
+          inc = !detail.timedOut && detail.bakeOk ? 1 : 0;
+          break;
+        case "noExtra":
+          inc = !detail.timedOut && (detail.extra || []).length === 0 ? 1 : 0;
+          break;
+        case "cutsOk":
+          inc = !detail.timedOut && detail.cutsOk ? 1 : 0;
+          break;
+        case "fast":
+          inc = !detail.timedOut && (c?.patience || 0) >= 60 ? 1 : 0;
+          break;
+        case "noBurn":
+          inc = !detail.timedOut && !detail.burnt ? 1 : 0;
+          break;
+        case "topping":
+          inc = !detail.timedOut && this.pizza.countTopping(m.meta?.topping) > 0 ? 1 : 0;
+          break;
+        default:
+          break;
+      }
+      if (inc > 0) {
+        m.progress = Math.min(m.target, m.progress + inc);
+        touched.push(m);
+      }
+    }
+
+    this._checkMissionCompletion(touched);
+    this._renderMissions();
+  }
+
+  _checkMissionCompletion(missions) {
+    const completed = missions.filter((m) => !m.done && m.progress >= m.target);
+    if (!completed.length) return;
+    for (const m of completed) {
+      m.done = true;
+      this.money += m.rewardMoney;
+      this.reputation = clamp(this.reputation + m.rewardRep, 0, 100);
+      this._toast(`🎯 Görev tamam: ${m.title} · +${formatMoney(m.rewardMoney)} · +${m.rewardRep} itibar`, "success");
+    }
+    this.sfx.success();
+    this._renderMissions();
+    this._updateHUD();
+    this._updateQueue();
+    this._save();
   }
 
   /* ===================== MÜŞTERİ ===================== */
@@ -505,9 +717,10 @@ export class Game {
         reputation: this.reputation,
         served: this.servedCount,
         customersPerDay: this.customersPerDay,
+        missions: this.missions.map((m) => ({ title: m.title, done: m.done })),
       },
       history: (c.aiHistory || []).slice(-5),
-      dialog: (c.dialog || []).slice(-10),
+      dialog: (c.dialog || []).slice(-16),
     };
   }
 
@@ -520,7 +733,7 @@ export class Game {
     const said = String(payload.player?.said || "").trim();
     if (said) {
       c.dialog.push({ role: "user", text: said });
-      if (c.dialog.length > 12) c.dialog.splice(0, c.dialog.length - 12);
+      if (c.dialog.length > 20) c.dialog.splice(0, c.dialog.length - 20);
     }
     this._aiInFlight++;
     try {
@@ -535,7 +748,7 @@ export class Game {
       c.aiHistory.push(line);
       if (c.aiHistory.length > 8) c.aiHistory.shift();
       c.dialog.push({ role: "model", text: line });
-      if (c.dialog.length > 12) c.dialog.splice(0, c.dialog.length - 12);
+      if (c.dialog.length > 20) c.dialog.splice(0, c.dialog.length - 20);
       this._updateAIBadge();
       return line;
     } finally {
@@ -585,6 +798,7 @@ export class Game {
     this._renderOrderList(true);
     this.sfx?.click?.();
     this._toast("📝 Müşteri siparişini güncelledi!", "info");
+    this._progressPersuade();
     return true;
   }
 
@@ -707,11 +921,18 @@ export class Game {
   /* ===================== OYUN DÖNGÜSÜ ===================== */
 
   _startLoop() {
+    const frameTime = 1 / RENDER_FPS;
     const tick = (ts) => {
       const dt = this._lastTs ? Math.min(0.05, (ts - this._lastTs) / 1000) : 0.016;
       this._lastTs = ts;
       this.update(dt);
-      this.pizza.render(ts);
+
+      // Sabit 60 FPS yerine sadece gerektiğinde ve mobilde 30 FPS çiz.
+      this._renderAccum += dt;
+      if (this._renderAccum >= frameTime) {
+        this._renderAccum = 0;
+        if (this.pizza.animating || this.pizza.needsRender) this.pizza.render(ts);
+      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -720,15 +941,21 @@ export class Game {
   update(dt) {
     this.pizza.update(dt);
 
-    // Gülümseme enerjisi
+    this._uiTimer += dt;
+    const uiDue = this._uiTimer >= UI_INTERVAL;
+    if (uiDue) this._uiTimer = 0;
+
+    // Gülümseme enerjisi (sayısal olarak her karede, çizim seyrek).
     const mouth = this.vision.running && this.face.present ? this.face.smile : 0;
     if (mouth > 0.3) {
       this.smileMeter = clamp(this.smileMeter + mouth * 24 * dt, 0, 100);
     } else {
       this.smileMeter = clamp(this.smileMeter - 7 * dt, 0, 100);
     }
-    this.dom.hudSmile.style.width = `${this.smileMeter}%`;
-    this.dom.smileFill.style.width = `${Math.round((this.face.present ? this.face.smile : 0) * 100)}%`;
+    if (uiDue) {
+      this.dom.hudSmile.style.width = `${this.smileMeter}%`;
+      this.dom.smileFill.style.width = `${Math.round((this.face.present ? this.face.smile : 0) * 100)}%`;
+    }
 
     if (this.phase !== "play" || !this.customer) return;
 
@@ -748,9 +975,11 @@ export class Game {
         c.mood = mood;
         this._updateMoodUI();
       }
-      this.dom.patienceFill.style.width = `${c.patience}%`;
-      this.dom.patienceText.textContent = `%${Math.round(c.patience)}`;
-      this.dom.patienceFill.classList.toggle("is-low", c.patience < 30);
+      if (uiDue) {
+        this.dom.patienceFill.style.width = `${c.patience}%`;
+        this.dom.patienceText.textContent = `%${Math.round(c.patience)}`;
+        this.dom.patienceFill.classList.toggle("is-low", c.patience < 30);
+      }
 
       if (c.patience < 34 && !this._warned && !this.voice.speaking && this._aiInFlight === 0) {
         this._warned = true;
@@ -769,8 +998,8 @@ export class Game {
         }
       }
 
-      // Sipariş kontrol listesini canlı tut
-      this._renderOrderList();
+      // Sipariş kontrol listesini canlı tut (sadece ihtiyaç olduğunda DOM'a dokun).
+      if (uiDue) this._renderOrderList();
 
       if (c.patience <= 0) {
         this._customerTimeout();
@@ -780,7 +1009,7 @@ export class Game {
 
     // Fırın zaman aşımı
     if (stage === "bake") {
-      this._updateBakeOverlay();
+      if (uiDue) this._updateBakeOverlay();
       if (this.pizza.bakeValue >= GAME.bakeMax && !this.pizza.model.burnt) {
         this.pizza.model.burnt = true;
       }
@@ -953,6 +1182,7 @@ export class Game {
 
     this._updateHUD();
     this._updateQueue();
+    this._progressMissions(detail);
     this._save();
 
     if (detail.stars >= 4) this.sfx.success();
@@ -1074,6 +1304,7 @@ export class Game {
 
     this._updateHUD();
     this._updateQueue();
+    this._progressMissions(detail);
     this._save();
     this._showResult(detail);
     this._requestResultLine(detail, "timeout");
@@ -1150,6 +1381,9 @@ export class Game {
         <div class="day-stat"><span>Kasa</span><strong>${formatMoney(this.money)}</strong></div>
         <div class="day-stat"><span>İtibar</span><strong>${Math.round(this.reputation)}</strong></div>
       </div>
+      <h3 class="shop-title">🎯 Günün Görevleri <span class="pill">${this.missions.filter((m) => m.done).length}/${this.missions.length}</span></h3>
+      <ul class="mission-list mission-list--summary">${this._missionsSummaryHTML()}</ul>
+      <p class="settings-note">Yarın yeni görevler seni bekliyor. Tamamlanan görev ödülleri kasaya ve itibara eklendi.</p>
       <h3 class="shop-title">🛠️ Dükkânı Geliştir</h3>
       <div class="shop-list">${this._shopHTML()}</div>
       <div class="modal-actions">
@@ -1602,8 +1836,12 @@ export class Game {
 
   _onHand(hand) {
     this.hand = hand;
-    this.dom.handStatus.textContent = hand.present ? (hand.pinch ? "Pinch ✊" : "Algılandı") : "—";
-    this.dom.gestureStatus.textContent = hand.present ? GESTURE_LABELS[hand.gesture] || "—" : "—";
+    const now = performance.now();
+    if (now - this._handUiAt >= STATUS_INTERVAL) {
+      this._handUiAt = now;
+      this.dom.handStatus.textContent = hand.present ? (hand.pinch ? "Pinch ✊" : "Algılandı") : "—";
+      this.dom.gestureStatus.textContent = hand.present ? GESTURE_LABELS[hand.gesture] || "—" : "—";
+    }
 
     const modalOpen = Boolean(this.dom.modalRoot.querySelector(".modal"));
     const active = this.vision.running && this.phase === "play" && this.customer && !modalOpen;
@@ -1629,7 +1867,6 @@ export class Game {
     }
     this._prevPinch = hand.pinch;
 
-    const now = performance.now();
     if (hand.gesture === "thumbsUp" && this._prevGesture !== "thumbsUp" && now > this._gestureCooldown) {
       this._gestureCooldown = now + 1200;
       this.sfx.toggleOn();
@@ -1646,13 +1883,16 @@ export class Game {
 
   _onFace(face) {
     this.face = face;
+    const now = performance.now();
+    if (now - this._faceUiAt < STATUS_INTERVAL) return;
+    this._faceUiAt = now;
+
     if (!face.present) {
       if (this.dom.faceStatus) this.dom.faceStatus.textContent = "—";
       this.dom.smileFill.style.width = "0%";
       if (this.dom.surpriseFill) this.dom.surpriseFill.style.width = "0%";
       return;
     }
-    // Anında görsel geri bildirim
     this.dom.smileFill.style.width = `${Math.round(face.smile * 100)}%`;
     if (this.dom.surpriseFill) this.dom.surpriseFill.style.width = `${Math.round((face.surprise || 0) * 100)}%`;
     if (this.dom.faceStatus) {
@@ -1744,18 +1984,12 @@ export class Game {
     if (reply) this._aiPlayerReply(text, cmd);
   }
 
-  _useSuggestion(text) {
-    if (this.phase !== "play" || !this.customer || !text) return;
-    this.sfx.click();
-    if (this.voice.speaking) this.voice.stopSpeaking("suggest");
-    this._handleVoiceCommand(null, text);
-  }
-
   _aiPlayerReply(text, cmd) {
     if (this.phase !== "play" || !this.customer || this.customer.orderPending) return;
     const now = performance.now();
     if (now < this._playerReplyCooldown) return;
-    this._playerReplyCooldown = now + 2200;
+    // Doğal sohbet akışı için kısa bekleme; müşteri aynı anda konuşuyorsa kesilir.
+    this._playerReplyCooldown = now + 900;
     this._aiSay("player", { extra: { said: text, command: cmd }, forceSpeak: true });
   }
 
@@ -1847,6 +2081,9 @@ export class Game {
       day: this.day,
       reputation: this.reputation,
       upgrades: this.upgrades,
+      seed: this.seed,
+      missions: this.missions,
+      missionsDay: this.missionsDay,
     });
   }
 }

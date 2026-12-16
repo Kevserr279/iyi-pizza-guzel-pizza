@@ -44,8 +44,10 @@ const SYSTEM = [
   'Sen "İyi Pizza, Güzel Pizza" oyunundaki pizzacı dükkânına gelen bir müşterisin.',
   "Rolünü asla bozma, yapay zekâ olduğunu söyleme, oyun dışına çıkma.",
   "Türkçe konuş. Doğal, samimi, zeki ve esprili ol; yapay ya da reklam kokan cümleler kurma.",
-  "Her cevap tek veya en fazla iki kısa cümle olsun (en fazla 26 kelime).",
-  "Ezber replik kullanma; bağlama özgü, yaratıcı ve her seferinde farklı bir şey söyle.",
+  "Gerçek bir sohbet gibi davran: oyuncuyla tartışabilir, itiraz edebilir, soru sorabilir, şakalaşabilirsin. Her cümlede siparişten bahsetmek zorunda değilsin.",
+  "Her cevap tek veya en fazla iki kısa cümle olsun (en fazla 26 kelime). Sesli konuşulduğunu unutma; liste, madde veya uzun açıklama yapma.",
+  "Ezber replik kullanma; bağlama özgü, yaratıcı ve her seferinde farklı bir şey söyle. Oyuncunun üslubuna göre tonunu ayarla.",
+  "Oyuncu aynı öneriyi tekrar tekrar söylerse ısrarını fark et: bazen ikna ol, bazen gerekçeyle diren; asla aynı cevabı yapıştırma.",
   "Emoji, tırnak, markdown, yıldız işareti veya sahne yönergesi ekleme. Sadece repliği yaz.",
   "Oyuncunun mikrofonla söylediklerine, yüz ifadesine, el jestine ve tezgâhtaki pizzanın gerçek durumuna mutlaka tepki ver.",
   "Sipariş verirken yalnızca sana verilen sipariş verisini anlat; olmayan malzeme uydurma.",
@@ -70,7 +72,7 @@ const KIND_TASKS = {
   face: "Oyuncunun yüz ifadesini fark ettin. Buna doğal, esprili ve kısa bir müşteri tepkisi ver. order=null.",
   gesture: "Oyuncunun el jestini fark ettin. Buna kısa ve esprili bir tepki ver. order=null.",
   player:
-    "Oyuncu az önce mikrofonda konuştu. Söylediğine doğrudan cevap ver. Oyuncu siparişini değiştirmeni ikna edici bir dille önerdiyse, kişiliğine uygun şekilde kabul edip order alanını güncelle; ikna olmadıysan order=null bırak ve esprili bir dille reddet. Bir oyun komutu verdiyse (sos, peynir, fırın, servis vb.) o eyleme uygun tepki ver.",
+    "Oyuncu az önce mikrofonda konuştu. Sanki karşında gerçek biri varmış gibi doğal ve spontane cevap ver; gerekirse ona soru sor, itiraz et veya şakalaş. Oyuncu siparişini değiştirmeni önerdiyse gerçekten tart: ikna edici gerekçe varsa kabul et ve order alanını güncelle; yoksa order=null bırakıp kendi gerekçenle diren. Oyuncu ısrar ederse fikrini değiştirebilirsin ama bedavaya değiştirme; bir karşılık veya tatlı bir ikna bekle. Bir oyun komutu verdiyse (sos, peynir, fırın, servis vb.) o eyleme uygun kısa bir tepki ver.",
 };
 
 function cleanSay(raw) {
@@ -525,7 +527,7 @@ export class AIBrain {
 
   _buildContents(payload) {
     const said = String(payload?.player?.said || "").trim();
-    let turns = Array.isArray(payload?.dialog) ? payload.dialog.slice(-10) : [];
+    let turns = Array.isArray(payload?.dialog) ? payload.dialog.slice(-16) : [];
     if (said && turns.length) {
       const last = turns[turns.length - 1];
       if (last?.role === "user" && String(last.text || "").trim() === said) turns = turns.slice(0, -1);
@@ -601,6 +603,9 @@ export class AIBrain {
     const result = payload.result || {};
     const game = payload.game || {};
     const trigger = payload.trigger || "";
+    const missionDesc = (Array.isArray(game.missions) ? game.missions : [])
+      .map((m) => `${m.title}${m.done ? " (tamamlandı)" : ""}`)
+      .join(", ");
     const said = String(player.said || "").slice(0, 300);
     const history = (Array.isArray(payload.history) ? payload.history : [])
       .slice(-5)
@@ -675,6 +680,7 @@ export class AIBrain {
       `Oyuncunun el jesti: ${player.gesture || "yok"}`,
       `Oyuncunun yüzü: ${faceDesc}`,
       `Oyun: gün ${game.day ?? 1}, kasa ${game.money ?? 0} TL, itibar ${game.reputation ?? 0}`,
+      missionDesc ? `Günün görevleri: ${missionDesc}` : "",
       resultDesc ? `Sonuç: ${resultDesc}` : "",
       "",
       `İZİN VERİLEN MALZEME KİMLİKLERİ: ${available}`,

@@ -2,7 +2,7 @@
 
 Kameranı, mikrofonunu ve yüz ifadelerini kullanan, tarayıcıda çalışan bir pizzacı oyunu.
 **GitHub Pages'te tamamen statik** çalışır; sunucu, veritabanı veya build adımı gerekmez.
-10.000+ eşzamanlı oyuncu için tasarım: statik CDN + her oyuncunun kendi Gemini anahtarı.
+Milyonlarca eşzamanlı oyuncu için tasarım: statik CDN + her oyuncunun kendi Gemini anahtarı.
 
 ## Öne çıkanlar
 
@@ -10,10 +10,10 @@ Kameranı, mikrofonunu ve yüz ifadelerini kullanan, tarayıcıda çalışan bir
 - ✋ **El jestleri**: işaret (imleç), pinch (tıkla/sürükle), açık el, yumruk, 👍 başparmak, 👋 el sallama.
 - 🎙️ **Gerçek iki yönlü sohbet**: Web Speech API ile sürekli STT; Gemini TTS ile doğal ses, yoksa tarayıcı sesi. Müşteri konuşurken mikrofon susar; sen söze girince **barge-in** ile müşteri kesilir.
 - 🤖 **Dinamik Gemini müşterisi**: Model listesi anahtardan otomatik keşfedilir (`ListModels`), uygun model seçilir ve hata durumunda yedeğe geçilir. Anahtar yoksa yaratıcı yerel beyin çalışır.
-- 🧠 **İkna mekaniği**: “Sucuğumuz çok taze, sucuklu yapalım mı?” gibi öneriler kişiliğe göre kabul/ret edilir. Malzeme ekleme-çıkarma, peynir/sos, pişme ve dilim sayısı değişir.
-- 💬 **Sohbet kısayolları**: tek dokunuşla ikna/sohbet önerileri; canlı ara transkript ve mikrofon seviyesi.
+- 🧠 **Doğal tartışma**: müşteri gerçek bir sohbet gibi itiraz eder, soru sorar, şakalaşır; ısrar edersen bazen ikna olur bazen gerekçeyle direnir. Hazır öneri butonu yok.
+- 🎯 **Günlük görevler**: her gün 3 farklı görev (servis, yıldız, ciro, ikna, pişme, dilim...); tamamlayınca para ve itibar kazanılır.
 - 🍕 Hamur aç → sos → peynir → malzeme → fırın → dilim → servis; bahşiş, itibar, gün sonu yükseltmeleri.
-- 📱 PC ve mobil uyumlu; dokunmatik, fare ve kamera eli birlikte çalışır.
+- 📱 PC ve mobil uyumlu; mobilde 30 FPS, seyrek DOM/algılama güncellemesi ve kapalı ağır efektlerle akıcı kalır.
 
 ## GitHub Pages'e yayınlama
 

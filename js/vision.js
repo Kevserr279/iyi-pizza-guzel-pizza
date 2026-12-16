@@ -52,6 +52,14 @@ export class VisionManager {
     this.stream = null;
     this._generation = 0;
 
+    // Telefon/düşük güç: daha düşük çözünürlük ve daha seyrek algılama.
+    const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
+    const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
+    this.lowPower = Boolean(coarse || cores <= 4 || (typeof window !== "undefined" && window.innerWidth < 820));
+    this._handInterval = this.lowPower ? 85 : 50;
+    this._faceInterval = this.lowPower ? 130 : 75;
+    this._overlayInterval = this.lowPower ? 85 : 40;
+
     this.handLandmarker = null;
     this.faceLandmarker = null;
     this._modelsPromise = null;
@@ -61,6 +69,7 @@ export class VisionManager {
 
     this._lastDetect = 0;
     this._lastFace = 0;
+    this._lastOverlay = 0;
     this._raf = null;
     this._lastVideoTime = -1;
     this._palmHistory = [];
@@ -92,7 +101,12 @@ export class VisionManager {
         throw new Error("Bu tarayıcı kamera erişimini desteklemiyor.");
       }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        video: {
+          facingMode: "user",
+          width: { ideal: this.lowPower ? 480 : 640 },
+          height: { ideal: this.lowPower ? 360 : 480 },
+          frameRate: { ideal: this.lowPower ? 20 : 30, max: this.lowPower ? 24 : 30 },
+        },
         audio: false,
       });
       if (gen !== this._generation) {
@@ -232,18 +246,21 @@ export class VisionManager {
     if (!this.video || this.video.readyState < 2) return;
 
     try {
-      if (this.handLandmarker && now - this._lastDetect >= 45) {
+      if (this.handLandmarker && now - this._lastDetect >= this._handInterval) {
         this._lastDetect = now;
         if (this.video.currentTime !== this._lastVideoTime) {
           this._lastVideoTime = this.video.currentTime;
           this._detectHand(now);
         }
       }
-      if (this.faceLandmarker && now - this._lastFace >= 66) {
+      if (this.faceLandmarker && now - this._lastFace >= this._faceInterval) {
         this._lastFace = now;
         this._detectFace(now);
       }
-      this._drawOverlay();
+      if (now - this._lastOverlay >= this._overlayInterval) {
+        this._lastOverlay = now;
+        this._drawOverlay();
+      }
     } catch (err) {
       // Tek karelik hata tüm döngüyü durdurmasın.
       console.warn("Vision detect error", err);

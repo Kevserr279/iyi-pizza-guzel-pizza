@@ -1,9 +1,9 @@
 {
   "name": "iyi-pizza-guzel-pizza",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "description": "Kamera (mimik + el), iki yönlü mikrofon sohbeti ve Gemini destekli, GitHub Pages'e yayınlanabilir İyi Pizza Güzel Pizza oyunu",
+  "description": "Kamera (mimik + el), iki yönlü mikrofon sohbeti, günlük görevler ve Gemini destekli, GitHub Pages'e yayınlanabilir İyi Pizza Güzel Pizza oyunu",
   "scripts": {
     "start": "node server.mjs",
     "start:https": "node server.mjs --https",
